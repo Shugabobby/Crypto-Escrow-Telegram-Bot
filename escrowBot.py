@@ -84,7 +84,10 @@ def main():
             load_dotenv(override=True)
             print(f"Its key is saved in .env as BSC_FEE_PAYER_SECRET. BACK UP THAT FILE\nAddress to send BNB for fees to: {wallet['address']}\n\n")
 
-        bot_state = GlobalState(os.getenv('ENABLEDB'), os.getenv('HOST'), int(os.getenv('PORT')), os.getenv('USER'), os.getenv('PASSWORD'), os.getenv('DATABASE'))
+        bot_state = GlobalState(
+            enabledb=os.getenv('ENABLEDB', 'false'),
+            database_url=os.getenv('DATABASE_URL'),
+        )
 
         async def post_init(application):
             # Runs once inside PTB's real running event loop (after initialize(),
