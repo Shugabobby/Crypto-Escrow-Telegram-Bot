@@ -1,3 +1,4 @@
+import asyncio
 import time
 from decimal import Decimal
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -36,8 +37,12 @@ def invoice(tx_id, tx_details, item_details, time_text, status, pay=True):
 
 async def execute(update: Update, context: CallbackContext, bot_state: GlobalState) -> None:
     if not context.args:
-        await update.message.reply_text("Enter a item ID")
+        await update.message.reply_text("Usage: /buy <item_id> [balance]")
         return
+    if len(context.args) > 2 or (len(context.args) == 2 and context.args[1].lower() != 'balance'):
+        await update.message.reply_text("Usage: /buy <item_id> [balance]")
+        return
+    use_balance = len(context.args) == 2
     item_id = context.args[0]
     item_details = bot_state.get_item_details(item_id)
     if not item_details:
@@ -46,6 +51,9 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
     # Old items can have a price of 0 or less, which would count as paid right away
     if item_details['toggle'] == 'disabled' or (item_details['stock']-item_details['lockedStock']) <=0 or Decimal(item_details['price']) <= 0:
         await update.message.reply_text("Item is unavaliable for purchase at the moment")
+        return
+    if use_balance and not item_details['currency'].startswith('USDT ('):
+        await update.message.reply_text("Internal balance can only be used for USDT-priced items.")
         return
 
     buyer = update.message.from_user
@@ -76,6 +84,73 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
         "message_id": '',
         "payment_timeout": ''
     }
+    if use_balance:
+        tx_details.update(paymentMethod='balance', balanceSettlement='awaiting_delivery')
+        tx_details['balanceCharged'] = tx_details['tradeAmount']
+        amount = Decimal(tx_details['tradeAmount'])
+        unavailable = False
+        with bot_state.lock(item_id):
+            current_item = bot_state.get_item_details(item_id)
+            if (
+                not current_item
+                or current_item['toggle'] == 'disabled'
+                or current_item['stock'] - current_item['lockedStock'] <= 0
+            ):
+                unavailable = True
+            else:
+                with bot_state.lock(str(buyer.id)):
+                    buyer_details = bot_state.getUser(str(buyer.id))
+                    balance = Decimal(str(buyer_details.get('balanceUSDT', '0')))
+                    if balance >= amount:
+                        buyer_details['balanceUSDT'] = str(balance - amount)
+                        bot_state.setUser(str(buyer.id), buyer_details)
+                        current_item['lockedStock'] += 1
+                        bot_state.add_item(item_id, current_item)
+        if unavailable:
+            await update.message.reply_text("Item is unavailable for purchase at the moment.")
+            return
+        if balance < amount:
+            await update.message.reply_text(
+                f"Your balance is {balance.normalize():f} USDT, but this purchase costs {amount.normalize():f} USDT."
+            )
+            return
+        try:
+            bot_state.set_tx_var(tx_id, tx_details)
+        except Exception as error:
+            with bot_state.lock(str(buyer.id)):
+                buyer_details = bot_state.getUser(str(buyer.id))
+                buyer_details['balanceUSDT'] = str(
+                    Decimal(str(buyer_details.get('balanceUSDT', '0'))) + amount
+                )
+                bot_state.setUser(str(buyer.id), buyer_details)
+            with bot_state.lock(item_id):
+                current_item = bot_state.get_item_details(item_id)
+                if current_item:
+                    current_item['lockedStock'] = max(0, current_item['lockedStock'] - 1)
+                    bot_state.add_item(item_id, current_item)
+            log_message(f"Balance-paid order {tx_id} could not be saved: {error}", "error_log", True)
+            await update.message.reply_text("The order could not be started; your balance has been restored.")
+            return
+        try:
+            from transaction_checker_at_interval import proceed_transaction
+            await asyncio.to_thread(proceed_transaction, bot_state, tx_id, {}, tx_details, context.bot, '')
+        except Exception as error:
+            try:
+                await asyncio.to_thread(
+                    alert_stuck_money,
+                    bot_state,
+                    context.bot,
+                    tx_id,
+                    "Internal-balance order processing failed; check delivery before settling or refunding"
+                )
+            except Exception as alert_error:
+                log_message(f"Could not alert owner about balance order {tx_id}: {alert_error}", "error_log", True)
+            log_message(f"Balance-paid order {tx_id} failed: {error}", "error_log", True)
+            await update.message.reply_text(
+                "Order processing needs support review. Your balance remains charged until the order is resolved."
+            )
+        return
+
     bot_state.set_tx_var(tx_id, tx_details)
     try:
         tx_details['ourAddress'] = generateWallet(tx_id, bot_state)

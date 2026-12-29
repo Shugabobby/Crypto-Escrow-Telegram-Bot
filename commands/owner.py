@@ -1,5 +1,4 @@
 """Commands for the bot owner to fix trades whose money is stuck. Everyone else gets no reply."""
-import asyncio
 import re
 from functools import wraps
 
@@ -10,7 +9,7 @@ from commands.cancel import close_trade
 from globalState import GlobalState
 from imports import payouts
 from imports.utils import can_pay_to, log_message
-from imports.wallet_utils import escrow_balance
+from imports.admin_display import escrow_balance_display
 
 ID_PATTERN = re.compile(r'^(TRADE|TXID)\d{12}$')
 
@@ -40,12 +39,7 @@ async def read_args(update, context, bot_state, usage):
 async def wallet_text(details):
     if not details.get('ourAddress'):
         return "no escrow wallet"
-    try:
-        balance = await asyncio.to_thread(escrow_balance, details['ourAddress'], details['currency'])
-        return f"{balance.normalize():f} {details['currency']}"
-    except Exception as e:
-        log_message(f"Balance check failed for {details['ourAddress']}: {e}", "error_log", True)
-        return "could not be checked"
+    return f"{await escrow_balance_display(details)} {details['currency']}"
 
 async def pay(update, context, bot_state, kind, action_id, details, to, confirmed, command):
     reason = payouts.blocked_reason(action_id, details, kind, by_owner=True)
