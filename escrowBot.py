@@ -64,19 +64,19 @@ def main():
         print('trying to Start Bot...\n\n')
         load_dotenv()
         
-        if os.getenv('PRIVATE_KEY') in (None, '', 'not_set'):
+        if os.getenv('PRIVATE_KEY') == 'not_set':
             print('Private Key not set. Generating one...')
             set_key('.env', 'PRIVATE_KEY', private_key_gen())
             load_dotenv(override=True)
             print("PRIVATE_KEY saved in .env. BACK UP THAT FILE: without this key no escrow wallet can be opened\n\n")
-        if os.getenv('SOLANA_FEE_PAYER_SECRET') in (None, '', 'not_set'):
+        if os.getenv('SOLANA_FEE_PAYER_SECRET') == 'not_set':
             from imports.solwalletgen import generate_solana_wallet
             print('Solana Wallet not set. Generating one...')
             wallet = generate_solana_wallet()
             set_key('.env', 'SOLANA_FEE_PAYER_SECRET', wallet['private_key'])
             load_dotenv(override=True)
             print(f"Its key is saved in .env as SOLANA_FEE_PAYER_SECRET. BACK UP THAT FILE\nAddress to send SOL for fees to: {wallet['public_address']}\n\n")
-        if os.getenv('BSC_FEE_PAYER_SECRET') in (None, '', 'not_set'):
+        if os.getenv('BSC_FEE_PAYER_SECRET') == 'not_set':
             from imports.bscwalletgen import generate_bsc_wallet
             print('BSC Wallet not set. Generating one...')
             wallet = generate_bsc_wallet()
