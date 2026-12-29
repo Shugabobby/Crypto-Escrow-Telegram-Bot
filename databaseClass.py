@@ -1,41 +1,96 @@
+"""PostgreSQL persistence layer for the escrow bot.
+
+JSON payloads remain serialized as text to preserve the existing application
+data format. The schema is created automatically on startup.
+"""
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
-import json, time, copy
+import json
+import time
+import copy
 
 from imports.utils import encrypt_text, decrypt_text
-class MySQLDatabase:
-    def __init__(self, host, port, user, password, database, pool_size=5):
-        
+
+
+class PostgresDatabase:
+    def __init__(self, database_url, pool_size=5):
+        if not database_url:
+            raise ValueError(
+                "ENABLEDB is enabled but DATABASE_URL is missing. "
+                "Set DATABASE_URL to the Render PostgreSQL Internal Database URL."
+            )
+
+        url = make_url(database_url)
+        if url.drivername in ("postgres", "postgresql"):
+            url = url.set(drivername="postgresql+psycopg")
+        elif url.drivername == "postgresql+psycopg2":
+            url = url.set(drivername="postgresql+psycopg")
+
         self.engine = create_engine(
-            f"mysql+pymysql://{user}:{password}@{host}:{port}/{database}",
+            url,
             pool_size=pool_size,
-            max_overflow=5,  
-            pool_pre_ping=True 
+            max_overflow=5,
+            pool_pre_ping=True,
+            pool_recycle=300,
         )
-        #print(f"mysql+pymysql://{user}:{password}@{host}:{port}/{database}")
-        self.Session = sessionmaker(bind=self.engine)
+        self.Session = sessionmaker(bind=self.engine, expire_on_commit=False)
+        self._create_tables()
+
+    def _create_tables(self):
+        statements = [
+            """CREATE TABLE IF NOT EXISTS intervals_timeouts (
+                "key" VARCHAR(255) PRIMARY KEY, "value" TEXT
+            )""",
+            """CREATE TABLE IF NOT EXISTS trade (
+                "key" VARCHAR(255) PRIMARY KEY, "value" TEXT
+            )""",
+            """CREATE TABLE IF NOT EXISTS txns (
+                id VARCHAR(255) PRIMARY KEY, data TEXT NOT NULL,
+                item_id VARCHAR(255), buyer VARCHAR(255)
+            )""",
+            """CREATE TABLE IF NOT EXISTS user_trade (
+                "key" VARCHAR(255) PRIMARY KEY, "value" TEXT
+            )""",
+            """CREATE TABLE IF NOT EXISTS lockmanager (
+                "key" VARCHAR(255) PRIMARY KEY, "value" TEXT
+            )""",
+            """CREATE TABLE IF NOT EXISTS items (
+                id VARCHAR(255) PRIMARY KEY, data TEXT NOT NULL,
+                seller VARCHAR(255), tags TEXT
+            )""",
+            """CREATE TABLE IF NOT EXISTS wallets (
+                "key" VARCHAR(255) PRIMARY KEY, "value" TEXT
+            )""",
+            """CREATE TABLE IF NOT EXISTS wallet_checker_queue (
+                "key" VARCHAR(255) PRIMARY KEY, "value" TEXT
+            )""",
+        ]
+        with self.engine.begin() as connection:
+            for statement in statements:
+                connection.execute(text(statement))
 
     def _execute_with_retries(self, query, params=None, max_retries=5, delay=0.9):
+        last_error = None
         for attempt in range(max_retries):
             try:
-                session = self.Session()
-                if params:
-                    result = session.execute(text(query), params)
-                else:
-                    result = session.execute(text(query))
-                session.commit()
-                return result
-            except Exception as e:
-                session.rollback()
-                if "Lost connection to MySQL server during query" in str(e):
-                    if attempt < max_retries - 1:
-                        time.sleep(delay)
-                    else:
-                        raise
-                else:
+                with self.engine.begin() as connection:
+                    result = connection.execute(text(query), params or {})
+                    # Materialize rows before the connection is returned to the pool.
+                    if result.returns_rows:
+                        return result.fetchall()
+                    return []
+            except Exception as exc:
+                last_error = exc
+                message = str(exc).lower()
+                transient = any(term in message for term in (
+                    "connection", "server closed the connection", "timeout",
+                    "could not receive data", "connection reset"
+                ))
+                if not transient or attempt == max_retries - 1:
                     raise
-            finally:
-                pass
+                time.sleep(delay * (attempt + 1))
+        raise last_error
 
     def send_data_lockmanager(self, key, value):
         self._send_data("lockmanager", key, value)
@@ -77,114 +132,123 @@ class MySQLDatabase:
 
     def retrieve_data_user_trade(self, key):
         return self._retrieve_data("user_trade", key)
-    
+
     def delete_wallet_checker_queue(self, key):
         self._delete_row("wallet_checker_queue", key)
 
     def _send_data(self, table_name, key, value):
-        value_json = json.dumps(value)
-        query = f"INSERT INTO {table_name} (`key`, `value`) VALUES (:key, :value) ON DUPLICATE KEY UPDATE `value` = :value"
-        self._execute_with_retries(query, {"key": key, "value": value_json})
+        query = f'''INSERT INTO {table_name} ("key", "value")
+                    VALUES (:key, :value)
+                    ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value"'''
+        self._execute_with_retries(query, {"key": key, "value": json.dumps(value)})
 
     def _retrieve_data(self, table_name, key):
-        query = f"SELECT value FROM {table_name} WHERE `key` = :key"
-        result = self._execute_with_retries(query, {"key": key}).fetchone()
-        if result:
-            return json.loads(result[0])
-        else:
-            return {}
+        rows = self._execute_with_retries(
+            f'SELECT "value" FROM {table_name} WHERE "key" = :key', {"key": key}
+        )
+        return json.loads(rows[0][0]) if rows else {}
 
     def _fetch_all(self, table_name):
-        query = f"SELECT * FROM {table_name}"
-        results = self._execute_with_retries(query).fetchall()
-        if results:
-            data = {key: json.loads(value) for key, value in results}
-            return data
-        else:
-            return {}
+        rows = self._execute_with_retries(f'SELECT "key", "value" FROM {table_name}')
+        return {row[0]: json.loads(row[1]) for row in rows} if rows else {}
 
     def _delete_row(self, table_name, key, col='key'):
-        query = f"DELETE FROM {table_name} WHERE `{col}` = :key"
-        self._execute_with_retries(query, {"key": key})
+        column = '"key"' if col == 'key' else col
+        self._execute_with_retries(
+            f"DELETE FROM {table_name} WHERE {column} = :key", {"key": key}
+        )
+
     def send_data_items(self, id, value):
+        value = copy.deepcopy(value)
         seller = value.pop('seller', None)
         tags = value.pop('tags', None)
         data = copy.deepcopy(value)
-
-        encrypted_stock_list = []
-        for product_key in data['stockList']:
-            encrypted_stock_list.append(encrypt_text(product_key))
-        data['stockList'] = encrypted_stock_list
-        
+        data['stockList'] = [encrypt_text(item) for item in data.get('stockList', [])]
         self._send_data_with_merge("items", id, data, seller=seller, tags=tags)
+
     def send_data_txns(self, id, value):
+        value = copy.deepcopy(value)
         item_id = value.pop('item_id', None)
         buyer = value.pop('buyer', None)
-        data = value
-        self._send_data_with_merge("txns", id, data, item_id=item_id, buyer=buyer)
+        self._send_data_with_merge("txns", id, value, item_id=item_id, buyer=buyer)
 
     def find_trades(self, status):
-        query = "SELECT `key` FROM trade WHERE JSON_UNQUOTE(JSON_EXTRACT(`value`, '$.status')) = :status"
-        return [row[0] for row in self._execute_with_retries(query, {"status": status}).fetchall()]
+        rows = self._execute_with_retries(
+            """SELECT "key" FROM trade
+               WHERE (("value"::jsonb ->> 'status') = :status)""",
+            {"status": status},
+        )
+        return [row[0] for row in rows]
 
     def find_paid_orders(self):
-        """Shop orders that are paid but not finished."""
-        rows = self._execute_with_retries("SELECT `id`, `data` FROM txns").fetchall()
-        return [row[0] for row in rows if json.loads(row[1]).get('status') in ('open[paid]', 'close[delivered]')]
+        rows = self._execute_with_retries('SELECT id, data FROM txns')
+        return [
+            row[0] for row in rows
+            if json.loads(row[1]).get('status') in ('open[paid]', 'close[delivered]')
+        ]
 
     def find_unfinished_payouts(self):
         query = """
-            SELECT `key` FROM trade WHERE JSON_UNQUOTE(JSON_EXTRACT(`value`, '$.status')) LIKE :status
-                OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(`value`, '$.needs_owner')), '') <> ''
+            SELECT "key" FROM trade
+            WHERE ("value"::jsonb ->> 'status') LIKE :status
+               OR COALESCE("value"::jsonb ->> 'needs_owner', '') <> ''
             UNION ALL
-            SELECT `id` FROM txns WHERE JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.status')) LIKE :status
-                OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.needs_owner')), '') <> ''
+            SELECT id FROM txns
+            WHERE (data::jsonb ->> 'status') LIKE :status
+               OR COALESCE(data::jsonb ->> 'needs_owner', '') <> ''
         """
-        return [row[0] for row in self._execute_with_retries(query, {"status": "release[%"}).fetchall()]
+        rows = self._execute_with_retries(query, {"status": "release[%"})
+        return [row[0] for row in rows]
 
     def retrieve_data_items(self, id):
         item = copy.deepcopy(self._retrieve_data_with_merge("items", id))
         if not item:
             return {}
-        decrypted_stock_list = []
-        for product_key in item['stockList']:
-            decrypted_stock_list.append(decrypt_text(product_key))
-        item['stockList'] = decrypted_stock_list
+        item['stockList'] = [decrypt_text(key) for key in item.get('stockList', [])]
         return item
+
     def retrieve_data_txns(self, id):
         return self._retrieve_data_with_merge("txns", id)
-    
+
     def fetch_items_by_seller(self, seller):
-        query = "SELECT id, data, seller, tags FROM items WHERE seller = :seller"
-        results = self._execute_with_retries(query, {"seller": seller}).fetchall()
-        if results:
-            items = [
-                {**json.loads(row['data']), "id": row['id'], "seller": row['seller'], "tags": row['tags']}
-                for row in results
-            ]
-            return items
-        else:
-            return []
+        rows = self._execute_with_retries(
+            "SELECT id, data, seller, tags FROM items WHERE seller = :seller",
+            {"seller": seller},
+        )
+        return [
+            {**json.loads(row[1]), "id": row[0], "seller": row[2], "tags": row[3]}
+            for row in rows
+        ]
+
     def send_data_intervals_timeouts(self, id, type, context, cmd, next_call_at):
-        self._send_data("intervals_timeouts", id, {"type": type, "context": context, "cmd": cmd, "next_call_at": next_call_at})
+        self._send_data("intervals_timeouts", id, {
+            "type": type, "context": context, "cmd": cmd, "next_call_at": next_call_at
+        })
 
     def retrieve_data_intervals_timeouts(self, id):
         return self._retrieve_data("intervals_timeouts", id)
+
     def repair_locked_stock(self):
-        """/buy used to crash after reserving a unit, which kept it reserved forever. Closes those orders
-        and sets every item's lockedStock to the orders that are really open. Returns the IDs it repaired."""
+        """Repair interrupted orders and recalculate each item's reserved stock."""
         repaired, reserved = [], {}
-        for id, data, item_id, buyer in self._execute_with_retries("SELECT `id`, `data`, `item_id`, `buyer` FROM txns").fetchall():
-            data = json.loads(data)
-            if data['status'] == 'open' and not data.get('message_id'):
+        txn_rows = self._execute_with_retries(
+            "SELECT id, data, item_id, buyer FROM txns"
+        )
+        for id, raw_data, item_id, buyer in txn_rows:
+            data = json.loads(raw_data)
+            if data.get('status') == 'open' and not data.get('message_id'):
                 data['status'] = 'close[invoice_failed]'
                 self._send_data_with_merge("txns", id, data, item_id=item_id, buyer=buyer)
                 repaired.append(id)
-            elif data['status'].startswith('open'):
+            elif data.get('status', '').startswith('open'):
                 reserved[item_id] = reserved.get(item_id, 0) + 1
-        for id, data, seller, tags in self._execute_with_retries("SELECT `id`, `data`, `seller`, `tags` FROM items").fetchall():
-            data = json.loads(data)
-            if data['lockedStock'] != reserved.get(id, 0):
+
+        item_rows = self._execute_with_retries(
+            "SELECT id, data, seller, tags FROM items"
+        )
+        for id, raw_data, seller, tags in item_rows:
+            data = json.loads(raw_data)
+            if data.get('lockedStock') != reserved.get(id, 0):
                 data['lockedStock'] = reserved.get(id, 0)
                 self._send_data_with_merge("items", id, data, seller=seller, tags=tags)
                 repaired.append(id)
@@ -195,32 +259,36 @@ class MySQLDatabase:
 
     def delete_interval_timeout(self, id):
         self._delete_row("intervals_timeouts", id)
+
     def _send_data_with_merge(self, table_name, id, data, **additional_columns):
-        value_json = json.dumps(data)
-        columns = ', '.join(f"`{col}`" for col in additional_columns)
-        values = ', '.join(f":{col}" for col in additional_columns)
-        
-        update_clause = ', '.join(f"`{col}` = :{col}" for col in additional_columns)
+        columns = ["id", "data", *additional_columns.keys()]
+        quoted_columns = ", ".join(f'"{column}"' for column in columns)
+        placeholders = ", ".join(f":{column}" for column in columns)
+        update_columns = ["data", *additional_columns.keys()]
+        update_clause = ", ".join(
+            f'"{column}" = EXCLUDED."{column}"' for column in update_columns
+        )
         query = f"""
-            INSERT INTO {table_name} (`id`, `data`, {columns})
-            VALUES (:id, :data, {values})
-            ON DUPLICATE KEY UPDATE `data` = :data, {update_clause}
+            INSERT INTO {table_name} ({quoted_columns})
+            VALUES ({placeholders})
+            ON CONFLICT (id) DO UPDATE SET {update_clause}
         """
-        params = {"id": id, "data": value_json, **additional_columns}
+        params = {"id": id, "data": json.dumps(data), **additional_columns}
         self._execute_with_retries(query, params)
-    
+
     def _retrieve_data_with_merge(self, table_name, id):
-        query = f"SELECT * FROM {table_name} WHERE `id` = :id"
-        result = self._execute_with_retries(query, {"id": id}).first()
-        if result:
-            parent_dict = result._asdict()
-            data_json = json.loads(parent_dict.pop('data'))
-            merged_data = {**data_json, **parent_dict}
-            return merged_data
-        else:
+        rows = self._execute_with_retries(
+            f"SELECT * FROM {table_name} WHERE id = :id", {"id": id}
+        )
+        if not rows:
             return {}
+        row = rows[0]._mapping
+        data_json = json.loads(row["data"])
+        parent_dict = {key: value for key, value in row.items() if key != "data"}
+        return {**data_json, **parent_dict}
+
     def fetch_all_data_intervals_timeouts(self):
         return self._fetch_all("intervals_timeouts")
-    def close(self):
-        pass
 
+    def close(self):
+        self.engine.dispose()

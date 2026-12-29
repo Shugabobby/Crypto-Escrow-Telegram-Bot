@@ -15,7 +15,7 @@ Try the bot at: [Here](https://t.me/Escrow_shield_bot)
 
 - **Broker Service:** Brokers can start a trade which will give them the agreed portion of the trade. In this process identity of seller and buyer remain anonymous to one another and only broker knows them.
 
-- **Wallet Security:** Crypto wallets are generated and stored in a MySQL database in an encrypted state. No external services are used to manage the wallets.
+- **Wallet Security:** Crypto wallets are generated and stored in a PostgreSQL database in an encrypted state. No external services are used to manage the wallets.
 
 - **Supported Networks:**
    - Solana
@@ -72,20 +72,14 @@ Needs [Python](https://www.python.org/downloads/) 3.10 or newer (last run on 3.1
    SOLANA_FEE_PAYER_SECRET = 'not_set' #used to pay tx fee for USDT on SOLANA network
    BSC_FEE_PAYER_SECRET = 'not_set' #used to pay tx fee for USDT on BSC network
    ```
-   Add Mysql Database Credentials
-   ```Python
-   #MYSQL credential below 
-   ENABLEDB = True
-   HOST = "192.168.29.69"
-   PORT = 33042
-   USER = "root"
-   PASSWORD = "cnOlZnSgv"
-   DATABASE = "cryptoescrow"
+   Configure database persistence with these environment variables:
+
+   ```env
+   ENABLEDB=true
+   DATABASE_URL=<Render PostgreSQL Internal Database URL>
    ```
 
-6. Mysql Setup
-
-   Use phpmyadmin or mysql terminal to run the commands in `db.sql` to create tables
+   On Render, copy the database's **Internal Database URL** from the PostgreSQL dashboard and add it as the `DATABASE_URL` environment variable on the bot service. Keep this URL private. The bot creates its required PostgreSQL tables automatically on startup; no manual SQL import is needed. Set `ENABLEDB=false` only if you intentionally want to run without persistent database storage.
 
 7. edit `admin.config`
 
