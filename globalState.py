@@ -2,11 +2,11 @@ import json, inspect, time, random, copy, threading, psutil, os
 from concurrent.futures import ThreadPoolExecutor
 
 from imports.utils import log_message, encrypt_text
-from databaseClass import MySQLDatabase
+from databaseClass import PostgresDatabase
 
 class GlobalState:  
     
-    def __init__(self, enabledb, host='', port=6969, user='', password='', database=''):
+    def __init__(self, enabledb=None, host='', port=6969, user='', password='', database='', database_url=None):
         self.state = {
             "lockmanager": {},
             "user_data": {},
@@ -20,19 +20,13 @@ class GlobalState:
         }
         self.config = {}
         self._locks = {}
-        if (enabledb.lower() in ['true', 'yes', 'yeah', 'yup', 'certainly', 'sex']):
+        if str(enabledb or 'false').strip().lower() in ('true', '1', 'yes', 'on'):
             self.enabledb = True
         else:
             self.enabledb = False
         
         if self.enabledb:
-            self.database = MySQLDatabase(
-                host= host,
-                port= port,
-                user= user,
-                password= password,
-                database= database
-            )
+            self.database = PostgresDatabase(database_url=database_url)
         
     def lock(self, name):
         """Lock for one trade, order, item or user: `with self.lock(id):`. It is always released, also after
