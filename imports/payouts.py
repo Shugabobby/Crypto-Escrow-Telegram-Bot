@@ -100,6 +100,11 @@ def wait_for_solana(signature, timeout=90):
 def blocked_reason(action_id, details, kind, by_owner=False):
     """Why this payout must not start now, or None if it may."""
     status, payout = details['status'], details.get('payout') or {}
+    if details.get('paymentMethod') == 'balance':
+        return (
+            "This order has no escrow funds for /release or /refund. "
+            "Use /settlebalance after delivery confirmation or /refundbalance for a support-flagged order"
+        )
     if payout.get('state') == 'done':
         return f"This was already paid out ({payout['kind']}). {tx_link(details['currency'], last_hash(payout))}"
     if action_id in _active:
@@ -320,6 +325,15 @@ def tell(bot, chat_id, text, **kwargs):
 def alert_stuck_money(bot_state, bot, action_id, reason):
     """Tells the owner and keeps it in /stuck until they dealt with it. Only call this from a background thread."""
     flag_for_owner(bot_state, action_id, reason)
+    details = load(bot_state, action_id)
+    if details and details.get('paymentMethod') == 'balance':
+        alert_owner(
+            bot_state, bot,
+            f"⚠️ {action_id}: {reason}. This order used an internal USDT balance and has no escrow funds. "
+            f"Review it with /tradeinfo {action_id}; after delivery, pay the seller externally and use "
+            f"/settlebalance {action_id}, or refund the buyer with /refundbalance {action_id} confirm."
+        )
+        return
     alert_owner(bot_state, bot, f"⚠️ {action_id}: {reason}. The money is still in the escrow wallet.\nDetails: /tradeinfo {action_id}\nTo give it back: /refund {action_id} <buyer's address>")
 
 def flag_for_owner(bot_state, action_id, reason):

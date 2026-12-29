@@ -66,7 +66,7 @@ Needs [Python](https://www.python.org/downloads/) 3.10 or newer (last run on 3.1
    **Note:** PRIVATE_KEY, SOLANA_FEE_PAYER_SECRET and BSC_FEE_PAYER_SECRET will be generated upon the first run. They are only stored in `.env` and not shown, so back up that file securely. Without PRIVATE_KEY no escrow wallet can be opened.
 
    ```python
-   BOT_TOKEN = '73777777:jFc4Tvs0bM' # Get this from Bot Father
+   BOT_TOKEN = 'your_bot_token_from_botfather'
    BLOCK_CYPHER_API_TOKEN = '' # Free one works just fine | Will be used to push DOGE and LTC transactions
    PRIVATE_KEY = 'not_set'
    SOLANA_FEE_PAYER_SECRET = 'not_set' #used to pay tx fee for USDT on SOLANA network
@@ -79,7 +79,7 @@ Needs [Python](https://www.python.org/downloads/) 3.10 or newer (last run on 3.1
    HOST = "192.168.29.69"
    PORT = 33042
    USER = "root"
-   PASSWORD = "cnOlZnSgv"
+   PASSWORD = "your_mysql_password"
    DATABASE = "cryptoescrow"
    ```
 
@@ -109,6 +109,14 @@ Only the `bot_owner` in `admin.config` can use these. Send `/start` to the bot f
 | `/refund <id> <address>` | Sends everything in the escrow wallet to that address, without escrow fee |
 | `/closetrade <id>` | Closes a trade and frees both people. Moves no money |
 | `/stuck` | Lists what the bot alerted you about and is still unsolved: failed payouts, paid trades that don't move for 3 days, shop order issues, money in closed trades |
+
+## Internal USDT balance
+
+Buyers can check their balance with `/balance` and pay for USDT-priced shop items with `/buy <item_id> balance`. Normal `/buy <item_id>` crypto payments are unchanged. The bot owner and configured moderators set the exact balance with `/setbalance <buyer_id> <amount_usdt>`.
+
+Balance-paid orders do not have an escrow wallet. After the buyer confirms delivery (or the confirmation window expires), an admin must pay the seller outside the bot, then use `/settlebalance <shop_order_id> confirm` to record it. `/settlebalance <shop_order_id>` shows the amount and address first. For an order flagged for support that needs a refund, `/refundbalance <shop_order_id> confirm` restores the charged amount to the buyer's internal balance.
+
+The bot owner and configured moderators can also use `/setescrowbalance <trade_id> <amount>` and `/clearescrowbalance <trade_id>` to set or remove a display-only override. The display labels the override and still shows the actual on-chain balance when it can be checked; overrides never affect payouts.
 
 ## Donation Section?! Damnn
 

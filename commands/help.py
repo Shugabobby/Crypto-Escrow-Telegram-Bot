@@ -19,6 +19,7 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
         "*/contact* - Contact Support\n\n"
         "*/shop* - Browse a user's Shop\n\n"
         "*/buy* - Buy an Item from a Shop\n\n"
+        "*/balance* - Check your internal USDT balance\n\n"
         "*/id* - get your own ID or Shop ID\n\n"
         "*/fee* - Calculate amount to send after inclusion of fee\n\n"
         "*/info* - Know more about bot\n\n"
@@ -45,6 +46,7 @@ async def button(update: Update, context: CallbackContext, bot_state: GlobalStat
         "Fields: shopname, shopdescription\n\n"
         "*/addstock* - Add stock for automatic delivery type item\n"
         "Aliases: `/as`\n\n"
+        "Use `/buy <item_id> balance` to pay for a USDT-priced item from your internal balance.\n"
     )
     await query.message.edit_text(
         text=help_text,

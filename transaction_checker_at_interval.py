@@ -186,7 +186,11 @@ def expire(bot_state, bot, tradeId, amount):
 
 def order_text(bot_state, tx_id, tx_details, body):
     item_details = bot_state.get_item_details(tx_details['item_id']) or {'title': '(removed item)'}
-    return f"━━━━⍟𝗘𝘀𝗰𝗿𝗼𝘄 𝗦𝗵𝗶𝗲𝗹𝗱⍟━━━━\n𝗧𝘅 𝗜𝗗: `{tx_id}`\n𝗜𝘁𝗲𝗺: {md(item_details['title'])}\n𝗡𝗲𝘁 𝗖𝗵𝗮𝗿𝗴𝗲𝘀: {tx_details['tradeAmount']} *{tx_details['currency']}*\n{body}"
+    payment_note = (
+        "\nPayment is from internal USDT balance; support will settle the seller payment manually.\n"
+        if tx_details.get('paymentMethod') == 'balance' else ''
+    )
+    return f"━━━━⍟𝗘𝘀𝗰𝗿𝗼𝘄 𝗦𝗵𝗶𝗲𝗹𝗱⍟━━━━\n𝗧𝘅 𝗜𝗗: `{tx_id}`\n𝗜𝘁𝗲𝗺: {md(item_details['title'])}\n𝗡𝗲𝘁 𝗖𝗵𝗮𝗿𝗴𝗲𝘀: {tx_details['tradeAmount']} *{tx_details['currency']}*{payment_note}\n{body}"
 
 def order_buttons(tx_id, *rows):
     return InlineKeyboardMarkup([[InlineKeyboardButton(text, callback_data=f"{option}|{tx_id}")] for text, option in rows])
@@ -287,6 +291,22 @@ def proceed_transaction(bot_state: GlobalState, tradeId, wallet, tradeDetails, b
 def release_payment(bot_state, bot, tx_id):
     """Pays the seller in the background, who hears about it once it is sent. False if that isn't possible.
     Like alert_stuck_money only for background threads."""
+    details = load(bot_state, tx_id)
+    if details and details.get('paymentMethod') == 'balance':
+        if details.get('balanceSettlement') == 'pending':
+            return True
+        details['balanceSettlement'] = 'pending'
+        details['needs_owner'] = "Buyer confirmed delivery; seller payment needs manual settlement"
+        bot_state.remove_timer(details.get('product_confirmation_timeout'))
+        save(bot_state, tx_id, details)
+        from imports.payouts import alert_owner
+        alert_owner(
+            bot_state, bot,
+            f"⚠️ {tx_id}: delivery was confirmed for an internal-balance order. "
+            f"Pay the seller externally, then record it with /settlebalance {tx_id}, "
+            f"or refund the buyer's internal balance with /refundbalance {tx_id} confirm."
+        )
+        return True
     reason = start_payout(bot_state, bot, tx_id)
     if reason:
         log_message(f"Payout of {tx_id} not started: {reason}", "error_log", True)
@@ -369,7 +389,12 @@ def timeout_up(context, bot, bot_state: GlobalState):
             tx_details['time_over'] = True
             bot_state.set_tx_var(context, tx_details)
         if release_payment(bot_state, bot, context):
-            tell(bot, buyer, text("\n You Failed to provide a response, releasing payment to Seller"), parse_mode=ParseMode.MARKDOWN)
+            message = (
+                "\nThe confirmation window expired. Support will settle the seller's payment manually."
+                if tx_details.get('paymentMethod') == 'balance'
+                else "\n You Failed to provide a response, releasing payment to Seller"
+            )
+            tell(bot, buyer, text(message), parse_mode=ParseMode.MARKDOWN)
 
     elif tx_details.get('buyer_unreachable'):
         # The seller did their part, so this is not their fault and /release must stay possible
@@ -450,7 +475,12 @@ async def button(update: Update, context: CallbackContext, bot_state: GlobalStat
         if not await asyncio.to_thread(release_payment, bot_state, bot, tx_id):
             await send(bot, buyer, f"Something went wrong. Support has been notified, you can also use /contact and mention {tx_id}")
             return
-        await send(bot, buyer, text("Alrighty Right! Releasing payment to Seller, don't forget to share about our services."), parse_mode=ParseMode.MARKDOWN)
+        message = (
+            "Delivery confirmed. Support will settle the seller's payment manually."
+            if tx_details.get('paymentMethod') == 'balance'
+            else "Alrighty Right! Releasing payment to Seller, don't forget to share about our services."
+        )
+        await send(bot, buyer, text(message), parse_mode=ParseMode.MARKDOWN)
 
     elif option == 'option_19':
         with bot_state.lock(tx_id): # the time to confirm may run out at this very moment

@@ -1,4 +1,3 @@
-import asyncio
 from decimal import Decimal
 from html import escape
 
@@ -8,8 +7,7 @@ from telegram.ext import CallbackContext
 
 from globalState import GlobalState
 from imports import payouts
-from imports.utils import log_message
-from imports.wallet_utils import escrow_balance
+from imports.admin_display import escrow_balance_display
 from datetime import datetime
 
 def percent(value):
@@ -37,16 +35,14 @@ async def trade_text(bot_state, action_id, details):
         lines.append(f"<b>Item ID:</b> <code>{e(details['item_id'])}</code> x{e(details['itemAmount'])}")
     lines.append(f"\n<b>Amount:</b> {e(details['tradeAmount'])} {currency}")
     lines.append(f"<b>Escrow fee:</b> {e(details['fee'])} ({percent(details['fee_percentage'])})")
+    if details.get('paymentMethod') == 'balance':
+        lines.append(f"<b>Payment:</b> Internal USDT balance ({e(details.get('balanceSettlement', ''))})")
     if details.get('brokerTrade'):
         lines.append(f"<b>Broker fee:</b> {e(details['broker_fee'])} ({percent(details['broker_fee_percentage'])})")
     if details.get('ourAddress'):
         lines.append(f"<b>Escrow wallet:</b> <code>{e(details['ourAddress'])}</code>")
-        try:
-            balance = await asyncio.to_thread(escrow_balance, details['ourAddress'], details['currency'])
-            lines.append(f"<b>Holds now:</b> {balance.normalize():f} {currency}")
-        except Exception as error:
-            log_message(f"Balance check failed for {details['ourAddress']}: {error}", "error_log", True)
-            lines.append("<b>Holds now:</b> could not be checked")
+        balance = await escrow_balance_display(details)
+        lines.append(f"<b>Holds now:</b> {e(balance)} {currency}")
     if details.get('needs_owner'):
         lines.append(f"\n<b>Needs you:</b> {e(details['needs_owner'])}")
     payout = details.get('payout')
