@@ -339,8 +339,8 @@ async def pay_seller(update: Update, context: CallbackContext, bot_state: Global
     if not is_admin(bot_state, admin_id):
         await message.reply_text("Only an admin can resolve a disputed escrow payout.")
         return
-    if len(context.args) != 1:
-        await message.reply_text("Usage: /payseller TRADE_ID")
+    if len(context.args) not in (1, 2) or (len(context.args) == 2 and context.args[1].lower() != "confirm"):
+        await message.reply_text("Usage: /payseller TRADE_ID [confirm]")
         return
     trade_id, trade = _trade(bot_state, context.args[0])
     if not trade:
@@ -348,6 +348,14 @@ async def pay_seller(update: Update, context: CallbackContext, bot_state: Global
         return
     if not trade.get("disputed"):
         await message.reply_text("Use this command only to resolve an open dispute.")
+        return
+    escrow_now = Decimal(str(trade.get("internalEscrowBalance", "0")))
+    seller_net = escrow_now - Decimal(str(trade.get("fee", "0"))) - Decimal(str(trade.get("broker_fee", "0")))
+    if len(context.args) == 1:
+        await message.reply_text(
+            f"Resolve {trade_id} in the seller's favour and credit {seller_net.normalize():f} USDT to seller {trade.get('seller')}? "
+            f"Confirm with /payseller {trade_id} confirm"
+        )
         return
     try:
         result, amount = await _settle_internal(bot_state, trade_id, "release", admin_id)
@@ -369,8 +377,8 @@ async def refund_buyer(update: Update, context: CallbackContext, bot_state: Glob
     if not is_admin(bot_state, admin_id):
         await message.reply_text("Only an admin can authorize a disputed escrow refund.")
         return
-    if len(context.args) != 1:
-        await message.reply_text("Usage: /refundbuyer TRADE_ID")
+    if len(context.args) not in (1, 2) or (len(context.args) == 2 and context.args[1].lower() != "confirm"):
+        await message.reply_text("Usage: /refundbuyer TRADE_ID [confirm]")
         return
     trade_id, trade = _trade(bot_state, context.args[0])
     if not trade:
@@ -383,6 +391,13 @@ async def refund_buyer(update: Update, context: CallbackContext, bot_state: Glob
     )
     if not trade.get("disputed") and not partial_funding:
         await message.reply_text("This trade is not disputed and has no partially funded internal escrow to refund.")
+        return
+    refund_amount = Decimal(str(trade.get("internalEscrowBalance", "0")))
+    if len(context.args) == 1:
+        await message.reply_text(
+            f"Return {refund_amount.normalize():f} USDT to buyer {trade.get('buyer')}'s internal balance? "
+            f"Confirm with /refundbuyer {trade_id} confirm"
+        )
         return
     try:
         result, amount = await _settle_internal(bot_state, trade_id, "refund", admin_id)
