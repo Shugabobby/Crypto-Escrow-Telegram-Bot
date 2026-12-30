@@ -269,6 +269,30 @@ async def button(update: Update, context: CallbackContext, bot_state: GlobalStat
     elif option == 'option_10':
         if done(10) or not done(9) or tradeDetails['status'] != 'open[paid]' or user_id != tradeDetails['buyer']:
             return
+        if tradeDetails.get('paymentMethod') == 'internal_balance':
+            from commands.internal_escrow import _settle_internal
+            with bot_state.lock(tradeId):
+                tradeDetails = bot_state.get_var(tradeId)
+                if tradeDetails.get('internalEscrowSettled') or tradeDetails.get('disputed'):
+                    await query.answer(text="This internal escrow is already settled or disputed", show_alert=True)
+                    return
+                tradeDetails['step10'] = 'done'
+                bot_state.set_var(tradeId, tradeDetails)
+            try:
+                result, paid_amount = await _settle_internal(bot_state, tradeId, "release", user_id)
+            except Exception as error:
+                with bot_state.lock(tradeId):
+                    latest = bot_state.get_var(tradeId)
+                    if latest and latest.get('status') == 'open[paid]' and not latest.get('internalEscrowSettled'):
+                        latest['step10'] = ''
+                        bot_state.set_var(tradeId, latest)
+                log_message(f"Internal payout for {tradeId} failed: {error}", "error_log", True)
+                await send(bot, tradeDetails['buyer'], f"The internal payout could not be completed. Your escrow remains locked. Please contact support and mention {tradeId}.")
+                return
+            await send(bot, tradeDetails['buyer'], f"Payment released successfully. {paid_amount.normalize():f} USDT was credited to the seller's internal balance.")
+            await send(bot, tradeDetails['seller'], f"You received {paid_amount.normalize():f} USDT in your internal balance from {tradeId}.")
+            await tell_broker(bot, tradeDetails, f"Internal escrow for {tradeId} has been settled.")
+            return
         with bot_state.lock(tradeId):
             tradeDetails = bot_state.get_var(tradeId)
             tradeDetails['step10'] = 'done'
