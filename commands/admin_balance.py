@@ -76,6 +76,43 @@ async def set_balance(update: Update, context: CallbackContext, bot_state: Globa
     )
 
 
+async def credit_balance(update: Update, context: CallbackContext, bot_state: GlobalState) -> None:
+    """Admin-only additive top-up of a buyer's internal USDT balance."""
+    admin_id = str(update.effective_user.id)
+    if not is_admin(bot_state, admin_id):
+        await update.effective_message.reply_text("Only an authorized admin can top up internal USDT balances.")
+        return
+    if len(context.args) != 2:
+        await update.effective_message.reply_text("Usage: /creditbalance <buyer_id> <amount_usdt>")
+        return
+    buyer_id, raw_amount = context.args
+    amount = parse_amount(raw_amount)
+    if not buyer_id.isdigit() or amount is None or amount <= 0:
+        await update.effective_message.reply_text("Provide a numeric buyer Telegram ID and a positive USDT amount.")
+        return
+    if not bot_state.enabledb:
+        await update.effective_message.reply_text("Top-ups are unavailable until persistent PostgreSQL storage is enabled.")
+        return
+    import uuid
+    try:
+        result = bot_state.apply_internal_escrow(
+            "ADMIN_TOPUP", "admin_credit", buyer_id, amount,
+            f"admin-credit:{uuid.uuid4().hex}", counterparty_id=admin_id,
+        )
+    except Exception as error:
+        log_message(f"Admin internal balance top-up failed: {error}", "error_log", True)
+        await update.effective_message.reply_text("The top-up could not be completed. No balance change was confirmed.")
+        return
+    balance_now = Decimal(result["balance"])
+    await update.effective_message.reply_text(
+        f"Credited {amount.normalize():f} USDT to buyer {buyer_id}. New internal balance: {balance_now.normalize():f} USDT."
+    )
+    await notify_user(
+        context, buyer_id,
+        f"An admin credited {amount.normalize():f} USDT to your internal balance. Available balance: {balance_now.normalize():f} USDT."
+    )
+
+
 async def set_escrow_balance(update: Update, context: CallbackContext, bot_state: GlobalState) -> None:
     if not is_admin(bot_state, str(update.message.from_user.id)):
         return
@@ -247,6 +284,7 @@ async def refund_balance_order(update: Update, context: CallbackContext, bot_sta
 commands = [
     {'function': balance, 'aliases': ['/balance']},
     {'function': set_balance, 'aliases': ['/setbalance']},
+    {'function': credit_balance, 'aliases': ['/creditbalance']},
     {'function': set_escrow_balance, 'aliases': ['/setescrowbalance']},
     {'function': clear_escrow_balance, 'aliases': ['/clearescrowbalance']},
     {'function': settle_balance_order, 'aliases': ['/settlebalance']},
