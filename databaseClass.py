@@ -357,15 +357,22 @@ class PostgresDatabase:
                 if trade.get("status") != "open" or trade.get("disputed"):
                     raise ValueError("Only an unpaid, undisputed trade can be funded")
                 current = Decimal(str(trade.get("internalEscrowBalance", "0")))
+                target = Decimal(str(trade.get("tradeAmount", "0")))
+                if trade.get("paymentMethod") not in (None, "", "internal_balance"):
+                    raise ValueError("This trade has already selected a different payment method")
+                if target <= 0 or current + amount > target:
+                    raise ValueError("Top-up would exceed the agreed trade amount")
                 if balance < amount:
                     raise ValueError("Insufficient buyer internal USDT balance")
                 balance -= amount
-                trade["internalEscrowBalance"] = str(current + amount)
+                funded_total = current + amount
+                trade["internalEscrowBalance"] = str(funded_total)
                 trade["paymentMethod"] = "internal_balance"
-                trade["internalEscrowFunded"] = True
-                trade["status"] = "open[paid]"
-                trade["step8"] = "done"
+                trade["internalEscrowFunded"] = funded_total >= target
                 trade["internalEscrowFundedAt"] = int(time.time())
+                if funded_total >= target:
+                    trade["status"] = "open[paid]"
+                    trade["step8"] = "done"
             elif operation in ("release", "refund"):
                 if not trade or trade.get("paymentMethod") != "internal_balance":
                     raise ValueError("This is not an internally funded escrow trade")
