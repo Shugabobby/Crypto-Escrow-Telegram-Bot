@@ -187,8 +187,10 @@ async def set_terms(update: Update, context: CallbackContext, bot_state: GlobalS
     if not trade or len(terms) > 400:
         await message.reply_text("Trade not found or terms exceed 400 characters.")
         return
-    if not _party(trade, update.effective_user.id) or trade.get("status") != "open":
-        await message.reply_text("Only a buyer or seller can set terms before the trade is funded.")
+    if (not _party(trade, update.effective_user.id)
+            or trade.get("status") != "open"
+            or trade.get("step5") == "done"):
+        await message.reply_text("Only a buyer or seller can set terms before both parties approve the trade.")
         return
     trade["tradeDetails"] = terms
     trade["termsUpdatedAt"] = int(time.time())
