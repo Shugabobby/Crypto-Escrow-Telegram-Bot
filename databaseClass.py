@@ -339,6 +339,11 @@ class PostgresDatabase:
                     raise ValueError("Trade buyer mismatch")
 
             affected_user = str(user_id)
+            connection.execute(
+                text('INSERT INTO user_trade ("key", "value") VALUES (:key, :value) '
+                     'ON CONFLICT ("key") DO NOTHING'),
+                {"key": affected_user, "value": json.dumps({})},
+            )
             user_row = connection.execute(
                 text('SELECT "value" FROM user_trade WHERE "key" = :key FOR UPDATE'),
                 {"key": affected_user},
@@ -370,10 +375,22 @@ class PostgresDatabase:
                 if escrow_amount < amount:
                     raise ValueError("Trade escrow balance is insufficient")
                 balance += amount
-                trade["internalEscrowBalance"] = str(escrow_amount - amount)
-                if trade["internalEscrowBalance"] == "0":
+                remaining = escrow_amount - amount
+                if operation == "release":
+                    # The amount released is the seller's net share; the remainder is the
+                    # platform fee retained by the service and is not a buyer/seller balance.
+                    trade["internalEscrowFeeRetained"] = str(remaining)
+                    trade["internalEscrowBalance"] = "0"
                     trade["internalEscrowSettled"] = True
-                    trade["status"] = "close[completed]" if operation == "release" else "close[refunded]"
+                    trade["status"] = "close[completed]"
+                    trade["internalEscrowOutcome"] = operation
+                    trade["internalEscrowSettledAt"] = int(time.time())
+                else:
+                    if remaining != 0:
+                        raise ValueError("A buyer refund must return the entire remaining escrow balance")
+                    trade["internalEscrowBalance"] = "0"
+                    trade["internalEscrowSettled"] = True
+                    trade["status"] = "close[refunded]"
                     trade["internalEscrowOutcome"] = operation
                     trade["internalEscrowSettledAt"] = int(time.time())
             else:
