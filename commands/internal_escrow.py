@@ -60,8 +60,8 @@ async def create_group(update: Update, context: CallbackContext, bot_state: Glob
     if not _party(trade, update.effective_user.id):
         await message.reply_text("Only a buyer or seller in this trade can create its escrow account.")
         return
-    if trade.get("status") != "open" or trade.get("disputed") or trade.get("received"):
-        await message.reply_text("Create an internal escrow account only before any on-chain payment has been received.")
+    if trade.get("status") != "open" or trade.get("disputed") or trade.get("received") or trade.get("step7") != "done":
+        await message.reply_text("Finish trade approval and wallet setup first; create the internal account before any on-chain payment is received.")
         return
     if trade.get("brokerTrade"):
         await message.reply_text("Internal-balance escrow currently supports direct buyer/seller trades only, not broker trades.")
@@ -135,8 +135,10 @@ async def fund_escrow(update: Update, context: CallbackContext, bot_state: Globa
     if not _account_ready(trade):
         await message.reply_text("Create this trade's separate escrow account first with /creategroup " + trade_id)
         return
-    if trade.get("status") != "open" or trade.get("disputed") or Decimal(str(trade.get("received", "0") or "0")) > 0:
-        await message.reply_text("This trade is not currently accepting internal funding, or it already has an on-chain payment.")
+    if (trade.get("status") != "open" or trade.get("disputed")
+            or trade.get("step7") != "done"
+            or Decimal(str(trade.get("received", "0") or "0")) > 0):
+        await message.reply_text("Finish trade setup first. Internal funding is blocked if an on-chain payment has already been received.")
         return
     if trade.get("ourAddress"):
         try:
