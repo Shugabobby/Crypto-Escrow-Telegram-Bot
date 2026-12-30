@@ -299,5 +299,112 @@ class PostgresDatabase:
     def fetch_all_data_intervals_timeouts(self):
         return self._fetch_all("intervals_timeouts")
 
+    def apply_internal_escrow(self, action_id, operation, user_id, amount, idempotency_key, counterparty_id=None):
+        """Atomically move internal USDT between a buyer and one trade escrow account.
+
+        Supported operations: admin_credit, fund, release, refund.
+        The unique ledger key makes retries safe across bot restarts and workers.
+        """
+        from decimal import Decimal
+
+        amount = Decimal(str(amount))
+        if not amount.is_finite() or amount <= 0:
+            raise ValueError("Amount must be a positive finite number")
+        if not idempotency_key:
+            raise ValueError("An idempotency key is required")
+
+        with self.engine.begin() as connection:
+            prior = connection.execute(
+                text("SELECT data FROM internal_escrow_ledger WHERE idempotency_key = :key"),
+                {"key": str(idempotency_key)},
+            ).fetchone()
+            if prior:
+                return {"duplicate": True, "entry": json.loads(prior[0])}
+
+            trade = None
+            if operation != "admin_credit":
+                row = connection.execute(
+                    text('SELECT "value" FROM trade WHERE "key" = :key FOR UPDATE'),
+                    {"key": str(action_id)},
+                ).fetchone()
+                if not row:
+                    raise ValueError("Trade not found")
+                trade = json.loads(row[0])
+                if str(trade.get("buyer") or "") != str(user_id) and operation == "fund":
+                    raise PermissionError("Only the buyer can fund this trade")
+                if operation in ("release", "refund") and str(trade.get("buyer") or "") != str(counterparty_id or user_id):
+                    raise ValueError("Trade buyer mismatch")
+
+            affected_user = str(user_id)
+            user_row = connection.execute(
+                text('SELECT "value" FROM user_trade WHERE "key" = :key FOR UPDATE'),
+                {"key": affected_user},
+            ).fetchone()
+            user_data = json.loads(user_row[0]) if user_row else {}
+            balance = Decimal(str(user_data.get("balanceUSDT", "0")))
+
+            if operation == "admin_credit":
+                balance += amount
+            elif operation == "fund":
+                if trade.get("status") != "open" or trade.get("disputed"):
+                    raise ValueError("Only an unpaid, undisputed trade can be funded")
+                current = Decimal(str(trade.get("internalEscrowBalance", "0")))
+                if balance < amount:
+                    raise ValueError("Insufficient buyer internal USDT balance")
+                balance -= amount
+                trade["internalEscrowBalance"] = str(current + amount)
+                trade["paymentMethod"] = "internal_balance"
+                trade["internalEscrowFunded"] = True
+                trade["status"] = "open[paid]"
+                trade["step8"] = "done"
+                trade["internalEscrowFundedAt"] = int(time.time())
+            elif operation in ("release", "refund"):
+                if not trade or trade.get("paymentMethod") != "internal_balance":
+                    raise ValueError("This is not an internally funded escrow trade")
+                if trade.get("internalEscrowSettled"):
+                    raise ValueError("This escrow account has already been settled")
+                escrow_amount = Decimal(str(trade.get("internalEscrowBalance", "0")))
+                if escrow_amount < amount:
+                    raise ValueError("Trade escrow balance is insufficient")
+                balance += amount
+                trade["internalEscrowBalance"] = str(escrow_amount - amount)
+                if trade["internalEscrowBalance"] == "0":
+                    trade["internalEscrowSettled"] = True
+                    trade["status"] = "close[completed]" if operation == "release" else "close[refunded]"
+                    trade["internalEscrowOutcome"] = operation
+                    trade["internalEscrowSettledAt"] = int(time.time())
+            else:
+                raise ValueError("Unsupported internal escrow operation")
+
+            user_data["balanceUSDT"] = str(balance)
+            user_data["internalBalanceUpdatedAt"] = int(time.time())
+            connection.execute(
+                text('INSERT INTO user_trade ("key", "value") VALUES (:key, :value) '
+                     'ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value"'),
+                {"key": affected_user, "value": json.dumps(user_data)},
+            )
+            if trade is not None:
+                connection.execute(
+                    text('UPDATE trade SET "value" = :value WHERE "key" = :key'),
+                    {"key": str(action_id), "value": json.dumps(trade)},
+                )
+
+            entry = {
+                "action_id": str(action_id or ""),
+                "operation": operation,
+                "user_id": affected_user,
+                "amount": str(amount),
+                "counterparty_id": str(counterparty_id or ""),
+                "timestamp": int(time.time()),
+                "idempotency_key": str(idempotency_key),
+            }
+            connection.execute(
+                text("INSERT INTO internal_escrow_ledger (idempotency_key, data) "
+                     "VALUES (:key, :data)"),
+                {"key": str(idempotency_key), "data": json.dumps(entry)},
+            )
+            return {"duplicate": False, "entry": entry, "balance": str(balance),
+                    "trade": trade}
+
     def close(self):
         self.engine.dispose()
