@@ -397,6 +397,7 @@ class PostgresDatabase:
                 trade["internalEscrowFunded"] = funded_total >= target
                 trade["internalEscrowFundedAt"] = int(time.time())
                 if funded_total >= target:
+                    trade["internalEscrowStatus"] = "funded"
                     trade["status"] = "open[paid]"
                     trade["step8"] = "done"
             elif operation in ("release", "refund"):
@@ -415,6 +416,7 @@ class PostgresDatabase:
                     trade["internalEscrowFeeRetained"] = str(remaining)
                     trade["internalEscrowBalance"] = "0"
                     trade["internalEscrowSettled"] = True
+                    trade["internalEscrowStatus"] = "settled"
                     trade["status"] = "close[completed]"
                     trade["internalEscrowOutcome"] = operation
                     trade["internalEscrowSettledAt"] = int(time.time())
@@ -423,6 +425,7 @@ class PostgresDatabase:
                         raise ValueError("A buyer refund must return the entire remaining escrow balance")
                     trade["internalEscrowBalance"] = "0"
                     trade["internalEscrowSettled"] = True
+                    trade["internalEscrowStatus"] = "settled"
                     trade["status"] = "close[refunded]"
                     trade["internalEscrowOutcome"] = operation
                     trade["internalEscrowSettledAt"] = int(time.time())
