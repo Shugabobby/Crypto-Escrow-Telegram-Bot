@@ -74,23 +74,25 @@ def is_number(input_string):
             # If conversion to Decimal fails, it's not a number
             return False
 
-async def is_valid_user(input_value, context: CallbackContext):
+async def is_valid_user(input_value, context: CallbackContext, bot_state=None):
+    """Resolve a private Telegram user by numeric ID or a previously registered @username."""
+    value = str(input_value).strip()
     try:
-        user_chat=''
-        if input_value.isdigit():
-            user_chat = await context.bot.get_chat(int(input_value))
-            if user_chat.type != 'private':
-                return False
-        # else:
-        #     if not input_value.startswith("@"):
-        #         input_value = f"@{input_value}"
-        #     user_chat = await context.bot.get_chat(input_value)
-        if hasattr(user_chat, "id"):
-            return user_chat.id
-        else:
+        if value.isdigit():
+            user_chat = await context.bot.get_chat(int(value))
+            return user_chat.id if user_chat.type == 'private' else False
+
+        username = value.lstrip("@").strip().casefold()
+        if not re.fullmatch(r"[a-z0-9_]{5,32}", username) or bot_state is None:
             return False
-    
-    except (BadRequest, ValueError):
+        user_id = bot_state.find_user_by_username(username)
+        if not user_id:
+            return False
+        user_chat = await context.bot.get_chat(int(user_id))
+        if user_chat.type != 'private' or (user_chat.username or '').casefold() != username:
+            return False
+        return user_chat.id
+    except (BadRequest, TelegramError, ValueError, TypeError):
         return False
 
 def is_address_valid(address: str, symbol: str) -> bool:
