@@ -101,6 +101,10 @@ def handleResponse(response, bot_state: GlobalState, bot):
         log_message(f"Wallet belongs to unknown trade {tradeId}, not watched anymore", address)
         bot_state.remove_address_from_queue(address)
         return
+    if tradeId.startswith('TRADE') and details.get('paymentMethod') == 'internal_balance':
+        # An internal-funded trade must never also accept a blockchain deposit.
+        bot_state.remove_address_from_queue(address)
+        return
     amount, pending = Decimal(str(result.get('amount', 0))), Decimal(str(result.get('pending', 0)))
     needed, received = Decimal(details['tradeAmount']), Decimal(details.get('received', 0))
     status = details['status']
