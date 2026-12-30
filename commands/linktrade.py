@@ -6,10 +6,7 @@ adds this bot as an administrator with invite-user permission, then runs
 link in a private message.
 """
 import time
-from decimal import Decimal
-
 from telegram import Update
-from telegram.constants import ChatMemberStatus
 from telegram.error import TelegramError
 from telegram.ext import CallbackContext
 
@@ -93,10 +90,10 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
 
     try:
         bot_member = await context.bot.get_chat_member(chat.id, context.bot.id)
-        if bot_member.status not in (ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.OWNER):
+        if bot_member.status not in ("administrator", "creator"):
             await message.reply_text("Please make me an administrator in this group first.")
             return
-        if bot_member.status == ChatMemberStatus.ADMINISTRATOR and not getattr(bot_member, "can_invite_users", False):
+        if bot_member.status == "administrator" and not getattr(bot_member, "can_invite_users", False):
             await message.reply_text("I need the administrator permission to invite users before I can link this group.")
             return
 
@@ -136,9 +133,18 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
                     disable_web_page_preview=True,
                 )
             except TelegramError:
+                # Revoke the invite and clear the partial link if the other party
+                # has not started the bot and cannot receive private messages.
+                try:
+                    await context.bot.revoke_chat_invite_link(chat_id=chat.id, invite_link=invite_url)
+                except TelegramError:
+                    pass
+                for key in ("group_chat_id", "group_title", "group_linked_by", "group_linked_at", "group_invite_link"):
+                    trade.pop(key, None)
+                bot_state.set_var(trade_id, trade)
                 await message.reply_text(
-                    "The group is linked, but I couldn't privately message the other party. "
-                    "Ask them to start this bot with /start, then run /linktrade again only if support has reset the link."
+                    "I couldn't privately message the other party, so I cancelled the invite and did not link the group. "
+                    "Ask them to open this bot and send /start, then run /linktrade again."
                 )
                 return
 
