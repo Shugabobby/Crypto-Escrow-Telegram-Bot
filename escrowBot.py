@@ -39,6 +39,7 @@ from handlers.button_handler import button_click
 from handlers.input_handler import user_input
 
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 def load_commands():
     command_files = os.listdir('commands')
@@ -51,6 +52,31 @@ def load_commands():
             command_modules.append(module)
 
     return command_modules
+
+def start_health_server():
+    """Expose a lightweight readiness endpoint for Render's web-service port check."""
+    class HealthHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path not in ("/", "/health", "/healthz"):
+                self.send_response(404)
+                self.end_headers()
+                return
+            body = b'{"status":"ok"}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            return
+
+    port = int(os.getenv("PORT", "10000"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    print(f"Render health endpoint listening on 0.0.0.0:{port}")
+
 
 def main():
     try:
@@ -149,6 +175,8 @@ def main():
         user_input_handler = partial(user_input, bot_state=bot_state)
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, user_input_handler))
         
+        start_health_server()
+
         # Start the bot (this manages its own event loop)
         print('Bot has been initialized successfully...')
         app.run_polling()
