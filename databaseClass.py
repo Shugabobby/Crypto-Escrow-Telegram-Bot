@@ -322,7 +322,25 @@ class PostgresDatabase:
                 {"key": str(idempotency_key)},
             ).fetchone()
             if prior:
-                return {"duplicate": True, "entry": json.loads(prior[0])}
+                entry = json.loads(prior[0])
+                prior_user = connection.execute(
+                    text('SELECT "value" FROM user_trade WHERE "key" = :key'),
+                    {"key": str(entry["user_id"])},
+                ).fetchone()
+                prior_user_data = json.loads(prior_user[0]) if prior_user else {}
+                prior_trade = None
+                if str(action_id or "").startswith("TRADE"):
+                    prior_trade_row = connection.execute(
+                        text('SELECT "value" FROM trade WHERE "key" = :key'),
+                        {"key": str(action_id)},
+                    ).fetchone()
+                    prior_trade = json.loads(prior_trade_row[0]) if prior_trade_row else None
+                return {
+                    "duplicate": True,
+                    "entry": entry,
+                    "balance": str(prior_user_data.get("balanceUSDT", "0")),
+                    "trade": prior_trade,
+                }
 
             trade = None
             if operation != "admin_credit":
