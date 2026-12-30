@@ -273,8 +273,8 @@ async def button(update: Update, context: CallbackContext, bot_state: GlobalStat
             from commands.internal_escrow import _settle_internal
             with bot_state.lock(tradeId):
                 tradeDetails = bot_state.get_var(tradeId)
-                if tradeDetails.get('internalEscrowSettled') or tradeDetails.get('disputed'):
-                    await query.answer(text="This internal escrow is already settled or disputed", show_alert=True)
+                if tradeDetails.get('internalEscrowSettled'):
+                    await query.answer(text="This internal escrow is already settled", show_alert=True)
                     return
                 tradeDetails['step10'] = 'done'
                 bot_state.set_var(tradeId, tradeDetails)
