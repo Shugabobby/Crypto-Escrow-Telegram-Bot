@@ -70,6 +70,9 @@ async def set_balance(update: Update, context: CallbackContext, bot_state: Globa
     if not is_current_buyer(bot_state, target_id):
         await update.message.reply_text("Internal USDT top-ups are only available for a user currently registered as the buyer in an active trade.")
         return
+    if not bot_state.enabledb:
+        await update.message.reply_text("Internal balance changes require persistent PostgreSQL storage to be enabled.")
+        return
     amount = parse_amount(raw_amount)
     if amount is None:
         await update.message.reply_text("Amount must be a finite, non-negative number.")
