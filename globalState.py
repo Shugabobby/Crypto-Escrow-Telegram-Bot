@@ -79,6 +79,21 @@ class GlobalState:
             self.setUser(userid, user)
             return user
 
+    def find_user_by_username(self, username: str):
+        """Find a user ID from the username they registered by messaging /start."""
+        username = str(username).lstrip("@").casefold()
+        matches = [
+            str(user_id) for user_id, data in self.state["user_data"].items()
+            if str(data.get("username") or "").casefold() == username
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            return None
+        if self.enabledb:
+            return self.database.find_user_by_username(username)
+        return None
+
     def setUser(self, userid: str, data):
         with self.lock(userid):
             data['__last_access'] = int(time.time())
