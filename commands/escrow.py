@@ -174,7 +174,7 @@ async def button(update: Update, context: CallbackContext, bot_state: GlobalStat
         bot_state.set_var(tradeId, tradeDetails)
         expect_text(user_id)
         other = 'Buyer' if role == 'seller' else 'Seller'
-        await show(query, HEADER + f"Alright, you're the {role.capitalize()}.\n\nSend the ID of the {other}:")
+        await show(query, HEADER + f"Alright, you're the {role.capitalize()}.\n\nSend the Telegram ID or @username of the {other}:")
 
     elif option in CURRENCIES:
         if done(4) or not done(3) or user_id != tradeDetails['senderId']:
@@ -328,9 +328,9 @@ async def handle_input(update: Update, context: CallbackContext, bot_state: Glob
         return
 
     if waiting_for in ('buyer_id', 'seller_id'):
-        person = await is_valid_user(user_input, context=context)
+        person = await is_valid_user(user_input, context=context, bot_state=bot_state)
         if not person:
-            await update.message.reply_text(f"Not a valid user tch. Make sure they have ran /start atleast once on the bot.")
+            await update.message.reply_text(f"I could not find that user. Enter their numeric Telegram ID, or their @username if they have already started this bot with that account.")
             return
         person = str(person)
         if person == tradeDetails['senderId']:
@@ -344,7 +344,7 @@ async def handle_input(update: Update, context: CallbackContext, bot_state: Glob
         tradeDetails[f'{role}_username'] = name_of(await bot.get_chat(person))
         if tradeDetails['brokerTrade'] and role == 'seller':
             bot_state.set_var(tradeId, tradeDetails)
-            await update.message.reply_text(HEADER + "Alright. Send the ID of the Buyer:")
+            await update.message.reply_text(HEADER + "Alright. Send the Telegram ID or @username of the Buyer:")
             return
         tradeDetails['step2'] = 'done'
         bot_state.set_var(tradeId, tradeDetails)
