@@ -349,8 +349,13 @@ async def refund_buyer(update: Update, context: CallbackContext, bot_state: Glob
     if not trade:
         await message.reply_text("Trade not found.")
         return
-    if not trade.get("disputed"):
-        await message.reply_text("Use this command only to resolve an open dispute.")
+    partial_funding = (
+        trade.get("status") == "open"
+        and trade.get("paymentMethod") == "internal_balance"
+        and Decimal(str(trade.get("internalEscrowBalance", "0"))) > 0
+    )
+    if not trade.get("disputed") and not partial_funding:
+        await message.reply_text("This trade is not disputed and has no partially funded internal escrow to refund.")
         return
     try:
         result, amount = await _settle_internal(bot_state, trade_id, "refund", admin_id)
