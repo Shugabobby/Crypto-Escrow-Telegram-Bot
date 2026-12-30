@@ -360,6 +360,8 @@ class PostgresDatabase:
                     raise ValueError("This trade has already received an on-chain payment; internal funding cannot be mixed with it")
                 if trade.get("internalEscrowAccountId") != str(action_id):
                     raise ValueError("Create this trade's dedicated internal escrow account first")
+                if trade.get("step7") != "done":
+                    raise ValueError("Complete trade approval and wallet setup before funding")
                 if trade.get("brokerTrade") or trade.get("currency") not in ("USDT (Solana)", "USDT (BSC Bep-20)"):
                     raise ValueError("Internal funding is only available for direct USDT trades")
                 current = Decimal(str(trade.get("internalEscrowBalance", "0")))
