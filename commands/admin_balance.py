@@ -109,11 +109,10 @@ async def credit_balance(update: Update, context: CallbackContext, bot_state: Gl
     if not bot_state.enabledb:
         await update.effective_message.reply_text("Top-ups are unavailable until persistent PostgreSQL storage is enabled.")
         return
-    import uuid
     try:
         result = bot_state.apply_internal_escrow(
             "ADMIN_TOPUP", "admin_credit", buyer_id, amount,
-            f"admin-credit:{uuid.uuid4().hex}", counterparty_id=admin_id,
+            f"admin-credit:{admin_id}:{update.effective_message.message_id}", counterparty_id=admin_id,
         )
     except Exception as error:
         log_message(f"Admin internal balance top-up failed: {error}", "error_log", True)
