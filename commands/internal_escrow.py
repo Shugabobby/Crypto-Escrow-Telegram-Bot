@@ -253,6 +253,9 @@ async def add_wallet(update: Update, context: CallbackContext, bot_state: Global
     if str(trade.get(role) or "") != str(update.effective_user.id):
         await message.reply_text(f"Only the {role} can add their wallet address.")
         return
+    if trade.get("status") != "open" or Decimal(str(trade.get("internalEscrowBalance", "0"))) > 0:
+        await message.reply_text("Wallet addresses can only be changed before the trade is funded.")
+        return
     if not can_pay_to(address, trade.get("currency", "")):
         await message.reply_text("That address is not valid for the trade's selected currency.")
         return
