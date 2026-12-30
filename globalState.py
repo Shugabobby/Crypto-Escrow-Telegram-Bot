@@ -257,14 +257,18 @@ class GlobalState:
         """Apply an auditable, database-atomic internal USDT escrow movement."""
         if not self.enabledb:
             raise RuntimeError("Internal escrow requires the persistent PostgreSQL database to be enabled")
-        result = self.database.apply_internal_escrow(
-            action_id, operation, str(user_id), str(amount), str(idempotency_key),
-            counterparty_id=str(counterparty_id) if counterparty_id is not None else None,
-        )
-        if result.get("trade") is not None:
-            self.state["escrow"][str(action_id)] = result["trade"]
-        self.state["user_data"][str(user_id)] = self.database.retrieve_data_user_trade(str(user_id))
-        return result
+        # Use the same per-user lock as shop checkout and admin balance edits so
+        # legacy balance operations in this single-instance bot cannot overwrite a
+        # concurrent escrow debit/credit. PostgreSQL row locks protect DB transactions too.
+        with self.lock(str(user_id)):
+            result = self.database.apply_internal_escrow(
+                action_id, operation, str(user_id), str(amount), str(idempotency_key),
+                counterparty_id=str(counterparty_id) if counterparty_id is not None else None,
+            )
+            if result.get("trade") is not None:
+                self.state["escrow"][str(action_id)] = result["trade"]
+            self.state["user_data"][str(user_id)] = self.database.retrieve_data_user_trade(str(user_id))
+            return result
 
     def watch_open_trades(self):
         """At startup: older versions stopped watching wallets of trades that were still waiting for money."""
