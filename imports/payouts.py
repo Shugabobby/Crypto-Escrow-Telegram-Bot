@@ -273,7 +273,7 @@ def _finish_paid(bot_state, bot, action_id, tx_hash):
     save(bot_state, action_id, details)
 
     link = tx_link(details['currency'], tx_hash)
-    tell_trade_group(bot, details, f"Trade status: {details['status']}\\nPayout: {payout['kind']} completed.\\nTransaction: {link}")
+    tell_trade_group(bot, details, f"Trade status: {details['status']}\\nPayout: {payout['kind']} completed.\\nTransaction: {link}", action_id)
     log_message(f"Payout ({payout['kind']}) for {action_id} done: {link}", details['ourAddress'])
     seller = seller_of(bot_state, details)
     if payout['kind'] == 'refund':
@@ -296,7 +296,7 @@ def _finish_failed(bot_state, bot, action_id, error):
     save(bot_state, action_id, details)
 
     refund = payout['kind'] == 'refund'
-    tell_trade_group(bot, details, f"Payout status: delayed / needs support.\\nReason: {payout['error']}")
+    tell_trade_group(bot, details, f"Payout status: delayed / needs support.\\nReason: {payout['error']}", action_id)
     if not payout['by_owner']: # no repeat for every attempt of the owner
         tell(bot, seller_of(bot_state, details), f"Your payment for {action_id} is delayed. Support has been notified, you don't need to do anything.")
     retry = f"/refund {action_id} {payout['to']}" if refund else f"/release {action_id}"
@@ -306,12 +306,12 @@ def _finish_failed(bot_state, bot, action_id, error):
         f"Reason: {payout['error']}\n{tx_link(details['currency'], last_hash(payout))}\n\n"
         f"Details: /tradeinfo {action_id}\nTry again (after 2 minutes): {retry}")
 
-def tell_trade_group(bot, details, text):
+def tell_trade_group(bot, details, text, action_id='this trade'):
     """Send a non-sensitive status update to a linked Telegram trade group."""
     group_id = details.get('group_chat_id')
     if not group_id:
         return False
-    return tell(bot, group_id, f"🛡️ Escrow update for {details.get('trade_id', 'this trade')}:\n{text}")
+    return tell(bot, group_id, f"🛡️ Escrow update for {action_id}:\n{text}")
 
 
 def seller_of(bot_state, details):
