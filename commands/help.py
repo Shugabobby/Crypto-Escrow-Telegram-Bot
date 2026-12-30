@@ -28,7 +28,7 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
         "*/rules* - View escrow rules and funding policies\n\n"
         "*/dispute* - Open a dispute after delivery is reported\n\n"
         "*/id* - get your own ID or Shop ID\n\n"
-        "Admin only: */creditbalance*, */payseller*, and */refundbuyer*\n\n"
+        "Admin only: */creditbalance* <buyer_id> <amount>, */payseller* TRADE_ID confirm, and */refundbuyer* TRADE_ID confirm\n\n"
         "*/fee* - Calculate amount to send after inclusion of fee\n\n"
         "*/info* - Know more about bot\n\n"
         "*/donate* - Feeling generous today?\n\n"
