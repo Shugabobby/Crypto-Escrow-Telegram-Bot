@@ -356,6 +356,8 @@ class PostgresDatabase:
             elif operation == "fund":
                 if trade.get("status") != "open" or trade.get("disputed"):
                     raise ValueError("Only an unpaid, undisputed trade can be funded")
+                if Decimal(str(trade.get("received", "0") or "0")) > 0:
+                    raise ValueError("This trade has already received an on-chain payment; internal funding cannot be mixed with it")
                 if trade.get("internalEscrowAccountId") != str(action_id):
                     raise ValueError("Create this trade's dedicated internal escrow account first")
                 if trade.get("brokerTrade") or trade.get("currency") not in ("USDT (Solana)", "USDT (BSC Bep-20)"):
