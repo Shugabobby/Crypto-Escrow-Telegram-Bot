@@ -14,6 +14,16 @@ def is_admin(bot_state: GlobalState, user_id: str) -> bool:
     ]
 
 
+def is_current_buyer(bot_state: GlobalState, buyer_id: str) -> bool:
+    trade_id = bot_state.getUserTrade(str(buyer_id))
+    trade = bot_state.get_var(trade_id) if trade_id else None
+    return bool(
+        trade
+        and str(trade.get("buyer") or "") == str(buyer_id)
+        and trade.get("status") in ("open", "open[paid]")
+    )
+
+
 def parse_amount(value: str):
     try:
         amount = Decimal(value)
@@ -57,6 +67,9 @@ async def set_balance(update: Update, context: CallbackContext, bot_state: Globa
     if not target_id.isdigit():
         await update.message.reply_text("Buyer ID must be a numeric Telegram user ID.")
         return
+    if not is_current_buyer(bot_state, target_id):
+        await update.message.reply_text("Internal USDT top-ups are only available for a user currently registered as the buyer in an active trade.")
+        return
     amount = parse_amount(raw_amount)
     if amount is None:
         await update.message.reply_text("Amount must be a finite, non-negative number.")
@@ -89,6 +102,9 @@ async def credit_balance(update: Update, context: CallbackContext, bot_state: Gl
     amount = parse_amount(raw_amount)
     if not buyer_id.isdigit() or amount is None or amount <= 0:
         await update.effective_message.reply_text("Provide a numeric buyer Telegram ID and a positive USDT amount.")
+        return
+    if not is_current_buyer(bot_state, buyer_id):
+        await update.effective_message.reply_text("You can top up only a user currently registered as the buyer in an active trade.")
         return
     if not bot_state.enabledb:
         await update.effective_message.reply_text("Top-ups are unavailable until persistent PostgreSQL storage is enabled.")
