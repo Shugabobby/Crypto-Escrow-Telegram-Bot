@@ -25,6 +25,7 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
         "*/fundescrow* - Fund or top up a trade from the buyer's internal USDT balance\n\n"
         "*/addbuyerwallet* and */addsellerwallet* - Save trade wallet addresses\n\n"
         "*/setterms* and */terms* - Set and view trade terms\n\n"
+        "*/rules* - View escrow rules and funding policies\n\n"
         "*/dispute* - Open a dispute after delivery is reported\n\n"
         "*/id* - get your own ID or Shop ID\n\n"
         "Admin only: */creditbalance*, */payseller*, and */refundbuyer*\n\n"
