@@ -101,7 +101,7 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
         other_role = "seller" if caller_id == buyer_id else "buyer"
         other_member = await context.bot.get_chat_member(chat.id, int(other_id))
         already_in_group = other_member.status not in (
-            ChatMemberStatus.LEFT, ChatMemberStatus.BANNED
+            "left", "kicked"
         )
 
         invite_url = ""
