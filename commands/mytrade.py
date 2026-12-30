@@ -42,6 +42,18 @@ def next_step(trade, role, user_id):
         return f"Waiting for the {' and the '.join(waiting_for)} to enter their {currency} address", []
 
     if trade['status'] == 'open':
+        if trade.get('paymentMethod') == 'internal_balance':
+            funded = Decimal(str(trade.get('internalEscrowBalance', '0')))
+            target = Decimal(str(trade.get('tradeAmount', '0')))
+            remaining = max(Decimal('0'), target - funded)
+            if role == 'buyer':
+                return (
+                    f"Your trade-specific internal escrow account has {funded.normalize():f} USDT. "
+                    f"Remaining to fund: {remaining.normalize():f} USDT. "
+                    f"Use /fundescrow {trade.get('trade_id') or trade.get('internalEscrowAccountId')} AMOUNT to add more from your internal balance.",
+                    []
+                )
+            return f"The buyer has funded {funded.normalize():f} of {target.normalize():f} USDT. Waiting for the remaining {remaining.normalize():f} USDT before delivery.", []
         received = Decimal(trade.get('received') or 0)
         missing = f"{Decimal(trade['tradeAmount']) - received:f}"
         part = f"We have received {received:f} {currency} so far. " if received else ''
