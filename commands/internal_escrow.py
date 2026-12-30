@@ -60,8 +60,8 @@ async def create_group(update: Update, context: CallbackContext, bot_state: Glob
     if not _party(trade, update.effective_user.id):
         await message.reply_text("Only a buyer or seller in this trade can create its escrow account.")
         return
-    if trade.get("status") not in ("open", "open[paid]") or trade.get("disputed"):
-        await message.reply_text("An escrow account can only be created for an active, undisputed trade.")
+    if trade.get("status") != "open" or trade.get("disputed") or trade.get("received"):
+        await message.reply_text("Create an internal escrow account only before any on-chain payment has been received.")
         return
     if trade.get("brokerTrade"):
         await message.reply_text("Internal-balance escrow currently supports direct buyer/seller trades only, not broker trades.")
@@ -135,9 +135,21 @@ async def fund_escrow(update: Update, context: CallbackContext, bot_state: Globa
     if not _account_ready(trade):
         await message.reply_text("Create this trade's separate escrow account first with /creategroup " + trade_id)
         return
-    if trade.get("status") != "open" or trade.get("disputed"):
-        await message.reply_text("This trade is not currently accepting internal funding.")
+    if trade.get("status") != "open" or trade.get("disputed") or Decimal(str(trade.get("received", "0") or "0")) > 0:
+        await message.reply_text("This trade is not currently accepting internal funding, or it already has an on-chain payment.")
         return
+    if trade.get("ourAddress"):
+        try:
+            import asyncio
+            from imports.wallet_utils import escrow_balance as chain_balance
+            onchain = await asyncio.to_thread(chain_balance, trade["ourAddress"], trade["currency"])
+            if Decimal(str(onchain)) > 0:
+                await message.reply_text("This trade's blockchain wallet already holds funds. Internal funding is blocked to prevent mixing payment sources. Contact support.")
+                return
+        except Exception as error:
+            log_message(f"Could not verify chain balance before internal funding for {trade_id}: {error}", "error_log", True)
+            await message.reply_text("I couldn't verify the blockchain wallet. Funding is paused for safety; please try again shortly.")
+            return
     if trade.get("brokerTrade") or trade.get("currency") not in ("USDT (Solana)", "USDT (BSC Bep-20)"):
         await message.reply_text("Internal funding is available only for direct buyer/seller USDT trades.")
         return
@@ -151,8 +163,6 @@ async def fund_escrow(update: Update, context: CallbackContext, bot_state: Globa
         await message.reply_text(f"Funding was not completed: {error}")
         return
     trade = bot_state.get_var(trade_id)
-    if trade.get("ourAddress"):
-        bot_state.remove_address_from_queue(trade["ourAddress"])
     balance_now = Decimal(str(trade.get("internalEscrowBalance", "0")))
     target = Decimal(str(trade.get("tradeAmount", "0")))
     remaining = max(Decimal("0"), target - balance_now)
