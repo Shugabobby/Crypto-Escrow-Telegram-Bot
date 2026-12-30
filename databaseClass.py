@@ -130,6 +130,15 @@ class PostgresDatabase:
     def send_data_user_trade(self, key, value):
         self._send_data("user_trade", key, value)
 
+    def find_user_by_username(self, username):
+        rows = self._execute_with_retries(
+            """SELECT "key" FROM user_trade
+               WHERE lower(COALESCE("value"::jsonb ->> 'username', '')) = :username
+               LIMIT 2""",
+            {"username": username.casefold()},
+        )
+        return rows[0][0] if len(rows) == 1 else None
+
     def retrieve_data_user_trade(self, key):
         return self._retrieve_data("user_trade", key)
 
