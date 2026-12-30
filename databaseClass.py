@@ -356,6 +356,10 @@ class PostgresDatabase:
             elif operation == "fund":
                 if trade.get("status") != "open" or trade.get("disputed"):
                     raise ValueError("Only an unpaid, undisputed trade can be funded")
+                if trade.get("internalEscrowAccountId") != str(action_id):
+                    raise ValueError("Create this trade's dedicated internal escrow account first")
+                if trade.get("brokerTrade") or trade.get("currency") not in ("USDT (Solana)", "USDT (BSC Bep-20)"):
+                    raise ValueError("Internal funding is only available for direct USDT trades")
                 current = Decimal(str(trade.get("internalEscrowBalance", "0")))
                 target = Decimal(str(trade.get("tradeAmount", "0")))
                 if trade.get("paymentMethod") not in (None, "", "internal_balance"):
