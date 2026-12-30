@@ -212,6 +212,21 @@ async def view_terms(update: Update, context: CallbackContext, bot_state: Global
     await message.reply_text(f"Agreed terms for {trade_id}:\n\n{trade.get('tradeDetails') or 'No terms have been recorded.'}")
 
 
+async def view_rules(update: Update, context: CallbackContext, bot_state: GlobalState):
+    await update.effective_message.reply_text(
+        "Escrow Shield rules\n\n"
+        "1. Review the trade terms and amount before funding.\n"
+        "2. Every trade has its own separate escrow account; funds are not shared between trades.\n"
+        "3. Internal escrow is USDT only and can be funded only by the buyer from their internal USDT balance.\n"
+        "4. Only authorized admins can credit a buyer's internal balance. Buyers cannot top up their own balance.\n"
+        "5. Partial funding is allowed, but the seller must not deliver until the full agreed amount is funded and the bot marks the trade paid.\n"
+        "6. Never share private keys or wallet recovery phrases.\n"
+        "7. Report delivery problems with /dispute before confirming delivery. Disputed funds stay locked until support resolves the case.\n"
+        "8. Admin dispute resolution uses /payseller or /refundbuyer. Refunds from internal escrow return to the buyer's internal USDT balance.\n"
+        "9. Internal balance and on-chain wallet funds are separate and are never combined."
+    )
+
+
 async def add_wallet(update: Update, context: CallbackContext, bot_state: GlobalState, role: str):
     message = update.effective_message
     if len(context.args) != 2:
@@ -377,6 +392,7 @@ commands = [
     {"function": fund_escrow, "aliases": ["/fundescrow"]},
     {"function": set_terms, "aliases": ["/setterms"]},
     {"function": view_terms, "aliases": ["/terms"]},
+    {"function": view_rules, "aliases": ["/rules"]},
     {"function": add_buyer_wallet, "aliases": ["/addbuyerwallet"]},
     {"function": add_seller_wallet, "aliases": ["/addsellerwallet"]},
     {"function": dispute, "aliases": ["/dispute"]},
