@@ -102,8 +102,19 @@ def handleResponse(response, bot_state: GlobalState, bot):
         bot_state.remove_address_from_queue(address)
         return
     if tradeId.startswith('TRADE') and details.get('paymentMethod') == 'internal_balance':
-        # An internal-funded trade must never also accept a blockchain deposit.
-        bot_state.remove_address_from_queue(address)
+        # Never combine funding sources. Keep watching the chain wallet so an accidental
+        # on-chain deposit is surfaced to support instead of being silently ignored.
+        if details.get('internalEscrowSettled') or str(details.get('status', '')).startswith('close'):
+            bot_state.remove_address_from_queue(address)
+            return
+        onchain_amount = Decimal(str(result.get('amount', 0)))
+        if onchain_amount > 0 and not details.get('internalChainConflict'):
+            details['internalChainConflict'] = str(onchain_amount)
+            details['needs_owner'] = 'Internal escrow has a separate on-chain deposit; investigate before settlement'
+            save(bot_state, tradeId, details)
+            alert_stuck_money(bot_state, bot, tradeId, f"Internal-funded trade also received {onchain_amount} {details.get('currency')} on-chain. Do not combine the funds; support must investigate.")
+            tell(bot, details.get('buyer'), f"Warning: {tradeId} has received an on-chain deposit in addition to internal funding. Do not send any more funds; contact support.")
+            tell(bot, details.get('seller'), f"Warning: {tradeId} has an unexpected on-chain deposit. Do not deliver or settle until support reviews it.")
         return
     amount, pending = Decimal(str(result.get('amount', 0))), Decimal(str(result.get('pending', 0)))
     needed, received = Decimal(details['tradeAmount']), Decimal(details.get('received', 0))
