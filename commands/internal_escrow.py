@@ -4,7 +4,6 @@ Internal funds are backed by the buyer's admin-credited balance. Every movement
 is committed through the PostgreSQL ledger with an idempotency key.
 """
 import time
-import uuid
 from decimal import Decimal, InvalidOperation
 
 from telegram import Update
@@ -158,7 +157,7 @@ async def fund_escrow(update: Update, context: CallbackContext, bot_state: Globa
     try:
         result = bot_state.apply_internal_escrow(
             trade_id, "fund", user_id, amount,
-            f"{trade_id}:fund:{uuid.uuid4().hex}", counterparty_id=user_id,
+            f"{trade_id}:fund:{user_id}:{message.message_id}", counterparty_id=user_id,
         )
     except Exception as error:
         log_message(f"Internal escrow funding failed for {trade_id}: {error}", "error_log", True)
