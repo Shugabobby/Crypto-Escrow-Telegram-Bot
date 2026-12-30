@@ -1,3 +1,4 @@
+from decimal import Decimal
 from telegram import Update
 from telegram.ext import CallbackContext
 from telegram.error import TelegramError
@@ -24,6 +25,12 @@ async def execute(update: Update, context: CallbackContext, bot_state) -> None:
         return
     if tradeDetails['status'] != 'open':
         await update.message.reply_text(text=paid_text, reply_to_message_id=message_id)
+        return
+    if tradeDetails.get('paymentMethod') == 'internal_balance' and Decimal(str(tradeDetails.get('internalEscrowBalance', '0'))) > 0:
+        await update.message.reply_text(
+            text=f"This trade already holds internal USDT. It cannot be canceled by a participant; contact support and mention {tradeId} to arrange a refund.",
+            reply_to_message_id=message_id
+        )
         return
 
     if tradeDetails['ourAddress']:
