@@ -271,7 +271,9 @@ class GlobalState:
         watched = self.get_all_queue_addresses()
         for trade_id in self.database.find_trades('open'):
             trade = self.get_var(trade_id)
-            if trade and trade.get('ourAddress') and trade['ourAddress'] not in watched:
+            if (trade and trade.get('ourAddress')
+                    and trade.get('paymentMethod') != 'internal_balance'
+                    and trade['ourAddress'] not in watched):
                 self.add_address_to_check_queue(trade['ourAddress'], trade_id, trade['currency'])
 
     def find_unfinished_payouts(self):
