@@ -65,6 +65,9 @@ class PostgresDatabase:
             """CREATE TABLE IF NOT EXISTS wallet_checker_queue (
                 "key" VARCHAR(255) PRIMARY KEY, "value" TEXT
             )""",
+            """CREATE TABLE IF NOT EXISTS internal_escrow_ledger (
+                idempotency_key VARCHAR(255) PRIMARY KEY, data TEXT NOT NULL
+            )""",
         ]
         with self.engine.begin() as connection:
             for statement in statements:
