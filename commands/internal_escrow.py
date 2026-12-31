@@ -98,19 +98,36 @@ async def escrow_balance(update: Update, context: CallbackContext, bot_state: Gl
         return
     internal = Decimal(str(trade.get("internalEscrowBalance", "0")))
     chain = "not created"
+    chain_amount = None
     if trade.get("ourAddress"):
         from imports.wallet_utils import escrow_balance as chain_balance
         try:
             import asyncio
             chain = str(await asyncio.to_thread(chain_balance, trade["ourAddress"], trade["currency"]))
+            chain_amount = Decimal(chain)
         except Exception:
             chain = "temporarily unavailable"
+
+    available_lines = []
+    if internal > 0:
+        available_lines.append(f"Available internal USDT: {internal.normalize():f} USDT")
+    if chain_amount is not None and chain_amount > 0:
+        available_lines.append(
+            f"Available on-chain balance ({trade.get('currency', 'not selected')}): {chain}"
+        )
+
+    # Show only balances that currently contain funds. If neither source has
+    # funds, show both so the parties can see that the escrow is empty.
+    if not available_lines:
+        available_lines = [
+            f"Internal USDT balance: {internal.normalize():f} USDT",
+            f"On-chain balance ({trade.get('currency', 'not selected')}): {chain}",
+        ]
+
     await message.reply_text(
         f"Escrow account: {trade_id}\n"
-        f"Internal USDT balance: {internal.normalize():f} USDT\n"
-        f"Account status: {trade.get('internalEscrowStatus', 'not created')}\n"
-        f"On-chain balance ({trade.get('currency', 'not selected')}): {chain}\n"
-        "Internal and on-chain funds are tracked separately."
+        + "\n".join(available_lines)
+        + f"\nAccount status: {trade.get('internalEscrowStatus', 'not created')}"
     )
 
 
@@ -169,13 +186,12 @@ async def fund_escrow(update: Update, context: CallbackContext, bot_state: Globa
     remaining = max(Decimal("0"), target - balance_now)
     if trade.get("status") == "open[paid]":
         await message.reply_text(
-            f"Funded {amount.normalize():f} USDT. The trade is now fully funded.\n"
-            f"Escrow account balance: {balance_now.normalize():f} USDT. The seller may proceed with delivery."
+            "The trade is fully funded. You may proceed with delivery."
         )
         try:
             await context.bot.send_message(
                 chat_id=trade["seller"],
-                text=f"{trade_id} is fully funded from the buyer's internal USDT balance. You may proceed with delivery."
+                text=f"{trade_id} is fully funded. You may proceed with delivery."
             )
         except Exception:
             pass
@@ -236,7 +252,7 @@ async def view_rules(update: Update, context: CallbackContext, bot_state: Global
         "6. Never share private keys or wallet recovery phrases.\n"
         "7. Report delivery problems with /dispute before confirming delivery. Disputed funds stay locked until support resolves the case.\n"
         "8. Admin dispute resolution uses /payseller or /refundbuyer. Refunds from internal escrow return to the buyer's internal USDT balance.\n"
-        "9. Internal balance and on-chain wallet funds are separate and are never combined."
+        ""
     )
 
 
