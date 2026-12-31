@@ -1,6 +1,6 @@
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.constants import ParseMode
-from telegram.error import TelegramError
+from telegram.error import TelegramError, BadRequest
 from telegram.ext import CallbackContext
 import asyncio
 import time
@@ -151,12 +151,20 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
 async def button(update: Update, context: CallbackContext, bot_state: GlobalState, tradeId: str, option: str) -> None:
     """Callback for handling button clicks."""
     query = update.callback_query
+    # Telegram callback queries must be acknowledged promptly (within a few seconds).
+    # Acknowledge before database/network work so old buttons cannot raise BadRequest later.
+    try:
+        await query.answer()
+    except BadRequest as error:
+        if "query is too old" not in str(error).lower() and "query id is invalid" not in str(error).lower():
+            log_message(f"Callback acknowledgement failed: {error}", "error_log", True)
+    except TelegramError as error:
+        log_message(f"Callback acknowledgement failed: {error}", "error_log", True)
     bot = context.bot
     user_id = str(query.from_user.id)
     tradeDetails = bot_state.get_var(tradeId)
 
     if not tradeDetails or tradeDetails['status'] not in ['open', 'open[paid]']:
-        await query.answer(text="This trade is not active anymore", show_alert=True)
         return
     def done(step):
         return tradeDetails[f'step{step}'] == 'done'
@@ -236,7 +244,6 @@ async def button(update: Update, context: CallbackContext, bot_state: GlobalStat
             elif not paid:
                 return
         if paid:
-            await query.answer(text="We already received your payment")
             return
         await send(bot, tradeDetails['buyer'], HEADER + "Alrighty Right! We will check your payment status every few minutes now until we receive it, once confirmed in Blockchain, we will notify you and seller")
         text = HEADER + "Buyer says to have sent the payment, we are yet to confirm it in blockchain, we will notify when we confirm in blockchain"
@@ -274,7 +281,6 @@ async def button(update: Update, context: CallbackContext, bot_state: GlobalStat
             with bot_state.lock(tradeId):
                 tradeDetails = bot_state.get_var(tradeId)
                 if tradeDetails.get('internalEscrowSettled'):
-                    await query.answer(text="This internal escrow is already settled", show_alert=True)
                     return
                 tradeDetails['step10'] = 'done'
                 bot_state.set_var(tradeId, tradeDetails)
@@ -488,11 +494,22 @@ async def receive_address(update, bot, bot_state, tradeId, tradeDetails, waiting
     try:
         wallet = generateWallet(tradeId, bot_state)
     except Exception as e:
-        log_message(f"Wallet creation failed for {tradeId}: {e}", "error_log", True)
+        log_message(f"Wallet creation failed for {tradeId} ({currency}): {type(e).__name__}: {e}", "error_log", True)
         wallet = None
     if not wallet:
-        close_trade(bot_state, tradeId, "close[wallet_creation_failed]")
-        await tell_everyone(bot, tradeDetails, "An error has occurred, please try again later")
+        # Keep the trade and the other party's address intact. Let the person who
+        # supplied the final address retry instead of closing everyone's trade.
+        tradeDetails[f'{role}Address'] = ''
+        tradeDetails['step7'] = ''
+        tradeDetails['walletCreationFailed'] = True
+        bot_state.set_var(tradeId, tradeDetails)
+        await update.message.reply_text(
+            "I couldn't create and securely save the escrow wallet just now. Your trade is still open and no payment should be sent. "
+            "Please submit your receiving wallet address again in this chat. If it keeps failing, contact support and mention "
+            f"{tradeId}."
+        )
+        await send(bot, tradeDetails['buyer'], f"Wallet setup for {tradeId} needs a retry. Do not send any payment until the bot provides a new escrow deposit address.")
+        await tell_broker(bot, tradeDetails, f"Wallet setup for {tradeId} needs a retry. No payment address has been issued.")
         return
     tradeDetails['ourAddress'] = wallet
     tradeDetails['tradeAmount'] = amount
