@@ -42,7 +42,20 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
         return
 
     if trade.get("step5") == "done":
-        trade.update(step5="", sellerApproval="", buyerApproval="", sellerApprovalId="", buyerApprovalId="")
+        trade.update(
+            step5="", sellerApproval="", buyerApproval="", sellerApprovalId="", buyerApprovalId="",
+            tradeAmount="", fee=0, broker_fee=0, broker_fee_percentage=0
+        )
+        bot_state.set_var(trade_id, trade)
+        await message.reply_text(
+            HEADER + f"Moved back to the amount step. Enter the trade amount in {trade.get('currency')} again:"
+        )
+        return
+
+    # Broker fee is entered after the amount but before approval. Back from
+    # that prompt should return to amount entry, not all the way to currency.
+    if trade.get("step4") == "done" and trade.get("tradeAmount"):
+        trade.update(tradeAmount="", fee=0, broker_fee=0, broker_fee_percentage=0)
         bot_state.set_var(trade_id, trade)
         await message.reply_text(
             HEADER + f"Moved back to the amount step. Enter the trade amount in {trade.get('currency')} again:"
@@ -50,7 +63,7 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
         return
 
     if trade.get("step4") == "done":
-        trade.update(step4="", currency="", tradeAmount="", fee=0, fee_percentage=0)
+        trade.update(step4="", currency="", tradeAmount="", fee=0, fee_percentage=0, broker_fee=0, broker_fee_percentage=0)
         bot_state.set_var(trade_id, trade)
         await message.reply_text(
             HEADER + "Moved back to currency selection. Choose the cryptocurrency for this trade:",
@@ -59,7 +72,7 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
         return
 
     if trade.get("step3") == "done":
-        trade.update(step3="", tradeDetails="", step4="", currency="", tradeAmount="", fee=0, fee_percentage=0)
+        trade.update(step3="", tradeDetails="", step4="", currency="", tradeAmount="", fee=0, fee_percentage=0, broker_fee=0, broker_fee_percentage=0)
         bot_state.set_var(trade_id, trade)
         await message.reply_text(HEADER + "Moved back one step. Please describe the trade again:")
         return
@@ -74,7 +87,7 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
                     bot_state.unlockUser(other_id)
                 trade[role] = ""
                 trade[f"{role}_username"] = ""
-        trade.update(step2="", step3="", tradeDetails="", step4="", currency="", tradeAmount="", fee=0, fee_percentage=0)
+        trade.update(step2="", step3="", tradeDetails="", step4="", currency="", tradeAmount="", fee=0, fee_percentage=0, broker_fee=0, broker_fee_percentage=0)
         bot_state.set_var(trade_id, trade)
         if trade.get("brokerTrade"):
             prompt = "Moved back one step. Send the Telegram ID or @username of the Seller:"
