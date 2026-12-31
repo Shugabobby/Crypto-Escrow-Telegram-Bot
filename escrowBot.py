@@ -78,6 +78,17 @@ def start_health_server():
     print(f"Render health endpoint listening on 0.0.0.0:{port}")
 
 
+async def application_error_handler(update, context):
+    """Log unexpected update errors without terminating the polling process."""
+    error = context.error
+    if error is not None:
+        log_message(
+            f"Unhandled Telegram update error: {type(error).__name__}: {error}",
+            "error_log",
+            True,
+        )
+
+
 def main():
     try:
         # Create and set event loop for APScheduler compatibility
@@ -166,6 +177,10 @@ def main():
                     handler = partial(cmd['function'], bot_state=bot_state)
                     for alias in cmd['aliases']:
                         app.add_handler(CommandHandler(alias.lstrip('/'), handler))
+
+        # Keep unexpected update exceptions visible in Render logs without
+        # allowing a single malformed/expired Telegram update to stop polling.
+        app.add_error_handler(application_error_handler)
 
         # Register button click handler
         button_click_handler = partial(button_click, bot_state=bot_state)
