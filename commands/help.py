@@ -16,6 +16,7 @@ async def execute(update: Update, context: CallbackContext, bot_state: GlobalSta
         "*/escrow* - Start a new escrow interaction\n\n"
         "*/mytrade* - See your current escrow and get its button again\n\n"
         "*/cancel* - Cancel the current escrow session \n\n"
+        "*/back* - Go back one step in your current escrow setup (before a deposit address is issued)\n\n"
         "*/contact* - Contact Support\n\n"
         "*/shop* - Browse a user's Shop\n\n"
         "*/buy* - Buy an Item from a Shop\n\n"
